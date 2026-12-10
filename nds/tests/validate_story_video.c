@@ -7,7 +7,7 @@
 static const char *root;
 static uint32_t cursor;
 static unsigned audio_starts;
-static bool audio_active,paused;
+static bool audio_active,paused,audio_failed;
 volatile AudioStatus g_audio_status;
 static FILE *mounted_open(const char *path,const char *mode)
 {char local[1024];assert(!strncmp(path,"nitro:/",7));snprintf(local,sizeof(local),"%s/%s",root,path+7);return fopen(local,mode);}
@@ -20,7 +20,8 @@ bool audio_scene_play_file(const char *p,uint32_t n,int gain,uint32_t offset,uin
 bool audio_scene_file_position(uint32_t *frame){if(!audio_active)return false;*frame=cursor;return true;}
 bool audio_scene_file_timeline(uint32_t *frame){return audio_scene_file_position(frame);}
 bool audio_scene_file_finished(void){return cursor>=66000;}
-void audio_scene_stop_file(void){audio_active=false;}
+bool audio_scene_file_failed(void){return audio_active&&audio_failed;}
+void audio_scene_stop_file(void){audio_active=false;audio_failed=false;}
 void audio_scene_stop(bool m,uint32_t fade){(void)m;assert(!fade);}
 void audio_scene_pause(bool p){paused=p;}
 static void commit(void){test_vblank++;story_video_commit();}
@@ -72,6 +73,8 @@ int main(int argc,char **argv)
     story_video_close();assert(!story_video_active()&&!audio_active&&!test_bgs[3].shown&&!test_bgs[7].shown);
     count=test_dma_count[0];story_video_service();commit();assert(test_dma_count[0]==count&&test_dma_count[1]==0);
     assert(story_video_open("movie.zpv","sound.wav",66000,2048));commit();check_screens(0);story_video_service();assert(audio_starts==4);
+    g_audio_status.music_underruns++;story_video_service();assert(!story_video_finished()&&!g_story_video_status.errors);
+    audio_failed=true;story_video_service();assert(story_video_finished()&&g_story_video_status.errors==1&&!audio_active);
     story_video_close();assert(!test_bgs[3].shown&&!test_bgs[7].shown&&!audio_active);
     puts("PASS story video: one decode/audio clock, Main bitmap/palette same-VBlank DMA, Main borders/Sub black, palettes, paused seek, skip/close, EOF");
 }

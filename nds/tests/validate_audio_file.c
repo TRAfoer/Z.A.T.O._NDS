@@ -89,8 +89,11 @@ int main(int argc,char **argv)
     assert(!audio_scene_play_file("video/clip.wav",6000,-1,0,0));
     // Switching back to normal catalog playback restores the original auto API.
     assert(audio_scene_play_file("video/clip.wav",6000,4096,0,0));
-    assert(audio_scene_play(true,0,4096,0,0));assert(!mock_stream.manual);
-    assert(!g_audio_status.music_underruns && !g_audio_status.sfx_underruns);
+    assert(!audio_scene_file_failed());
+    mock_stream_position=stream_mixed_frames+1;audio_demo_service();
+    assert(audio_scene_file_failed());
+    assert(audio_scene_play(true,0,4096,0,0));assert(!mock_stream.manual&&!audio_scene_file_failed());
+    assert(g_audio_status.music_underruns==1 && !g_audio_status.sfx_underruns);
     voice_stop(&music);voice_stop(&sfx);free(entries);
     puts("PASS audio file: stereo IMA, real prefill, audible hardware clock, queued pause, seek, exact EOF, legacy auto restore");
 }

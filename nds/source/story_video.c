@@ -33,7 +33,7 @@ static struct {
     uint8_t *raw,*work,*packet,*bitmap;
     uint16_t gpu_palette[256] __attribute__((aligned(32)));
     uint32_t next,prepared,displayed,seek_target,seek_sample,audio_frames,end_sample;
-    uint32_t audio_errors,audio_underruns;
+    uint32_t audio_errors;
     int gain,bg;
     char audio_path[48];
     bool active,audio_started,audio_pending,seeking,paused,finished,displays_ready;
@@ -51,7 +51,7 @@ static bool video_read(uint32_t offset,void *data,uint32_t bytes)
     if(offset>video.h.file_bytes||bytes>video.h.file_bytes-offset||fseek(video.file,offset,SEEK_SET))return false;
     uint8_t *out=data;
     while(bytes){
-        unsigned count=bytes>4096?4096:bytes;
+        unsigned count=bytes>2048?2048:bytes;
         if(fread(out,1,count,video.file)!=count)return false;
         g_story_video_status.bytes+=count;g_story_video_status.reads++;
         out+=count;bytes-=count;
@@ -66,6 +66,7 @@ static bool decode_packet(const VideoFrame *frame)
     if(!video_read(frame->offset,video.packet,frame->bytes))return false;
     if(frame->flags&VIDEO_RAW_PACKET)memcpy(video.work,video.packet,bytes);
     else if(lz10_decode(video.packet,frame->bytes,video.work,VIDEO_PACKET)!=(int)bytes)return false;
+    audio_demo_service();
     unsigned mode=frame->flags&~VIDEO_RAW_PACKET;
     if(mode==VIDEO_KEY)memcpy(video.raw,video.work,raw);
     else if(mode==VIDEO_XOR){
@@ -102,6 +103,7 @@ static bool prepare_bitmap(unsigned palette)
     unsigned colors=video.h.colors;
     memset(video.bitmap,0,256*24);memset(video.bitmap+256*168,0,256*24);
     for(unsigned ty=0;ty<18;ty++)for(unsigned tx=0;tx<32;tx++){
+        if(ty&&!tx&&!(ty%6))audio_demo_service();
         const uint8_t *src=video.raw+(ty*32+tx)*(colors==16?32:64);
         uint32_t *dest=(uint32_t*)(video.bitmap+(ty*8+24)*256+tx*8);
         for(unsigned y=0;y<8;y++){
@@ -235,12 +237,12 @@ void story_video_service(void)
             video_fail();return;
         }
         video.audio_started=true;video.audio_pending=false;
-        video.audio_errors=g_audio_status.errors;video.audio_underruns=g_audio_status.music_underruns;
+        video.audio_errors=g_audio_status.errors;
     }
     if(video.audio_started){
         uint32_t position;
         if(audio_scene_file_timeline(&position))g_story_video_status.audio_frame=position;
-        if(g_audio_status.errors!=video.audio_errors||g_audio_status.music_underruns!=video.audio_underruns){video_fail();return;}
+        if(g_audio_status.errors!=video.audio_errors||audio_scene_file_failed()){video_fail();return;}
         if(!video.paused&&g_story_video_status.audio_frame>=video.end_sample&&video.displayed==video.h.frames-1){
             video.finished=true;g_story_video_status.finished=1;return;
         }

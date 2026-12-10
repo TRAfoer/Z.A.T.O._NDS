@@ -50,7 +50,12 @@ static bool sync_checked(FILE*f)
 #ifdef _WIN32
     if(_commit(fileno(f)))return fail("Save sync failed");
 #else
-    if(fsync(fileno(f)))return fail("Save sync failed");
+    errno=0;
+#ifdef ENOTSUP
+    if(fsync(fileno(f))&&errno!=ENOSYS&&errno!=ENOTSUP)return fail("Save sync failed");
+#else
+    if(fsync(fileno(f))&&errno!=ENOSYS)return fail("Save sync failed");
+#endif
 #endif
     return true;
 }

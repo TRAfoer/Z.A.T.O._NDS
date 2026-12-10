@@ -17,6 +17,8 @@ _Static_assert(sizeof(AudioPerfStatus) == 18 * sizeof(uint32_t), "Audio perf lay
 #define SFX_FRAMES 16384
 #define SCENE_READY_FRAMES 4096
 #define SCENE_FILL_BUDGET 1024
+#define FILE_READY_FRAMES 16384
+#define FILE_FILL_BUDGET 4096
 
 typedef struct {
     char magic[8];
@@ -594,10 +596,12 @@ void audio_demo_service(void)
         Voice *voices[] = {&music, &sfx};
         for (unsigned i = 0; i < 2; ++i) {
             Voice *v = voices[i];
+            unsigned target = (file_clock.active && i == 0) ? FILE_READY_FRAMES : SCENE_READY_FRAMES;
+            unsigned limit = (file_clock.active && i == 0) ? FILE_FILL_BUDGET : SCENE_FILL_BUDGET;
             uint32_t ready = v->write - v->read;
-            if (ready >= SCENE_READY_FRAMES) continue;
-            unsigned budget = SCENE_READY_FRAMES - ready;
-            if (budget > SCENE_FILL_BUDGET) budget = SCENE_FILL_BUDGET;
+            if (ready >= target) continue;
+            unsigned budget = target - ready;
+            if (budget > limit) budget = limit;
             fill_voice(v, budget);
         }
     } else {
@@ -672,7 +676,7 @@ bool audio_scene_play_file(const char *path, uint32_t true_frames, int gain_q12,
     g_audio_status.music_playing = g_audio_status.sfx_playing = 0;
     file_entry = entry;
     if (offset_frames < true_frames &&
-        !voice_start(&music, &file_entry, false, offset_frames, SCENE_READY_FRAMES)) {
+        !voice_start(&music, &file_entry, false, offset_frames, FILE_READY_FRAMES)) {
         open_stream(false); return false;
     }
     scene_mode = true;
@@ -722,6 +726,11 @@ bool audio_scene_file_finished(void)
 {
     return file_clock.active && !file_clock.failed && file_clock.end_known &&
            (int32_t)(mmStreamGetPosition() - file_clock.end) >= 0;
+}
+
+bool audio_scene_file_failed(void)
+{
+    return file_clock.active && file_clock.failed;
 }
 
 void audio_scene_stop_file(void)
@@ -981,6 +990,7 @@ bool audio_scene_play_file(const char *path, uint32_t frames, int gain, uint32_t
 bool audio_scene_file_position(uint32_t *frame) { (void)frame; return false; }
 bool audio_scene_file_timeline(uint32_t *frame) { (void)frame; return false; }
 bool audio_scene_file_finished(void) { return false; }
+bool audio_scene_file_failed(void) { return false; }
 void audio_scene_stop_file(void) {}
 void audio_demo_toggle_music(void) {}
 void audio_demo_change_music(int direction) { (void)direction; }

@@ -72,6 +72,7 @@ bool audio_scene_file_position(uint32_t *frame);
 // The same audible clock continues through the final silent container tail.
 bool audio_scene_file_timeline(uint32_t *frame);
 bool audio_scene_file_finished(void);
+bool audio_scene_file_failed(void);
 void audio_scene_stop_file(void);
 void audio_demo_toggle_music(void);
 void audio_demo_change_music(int direction);

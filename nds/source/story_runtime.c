@@ -779,14 +779,15 @@ static void setup_displays(void)
 #ifdef ZATO_STORY_VIDEO
 static void play_opening(void)
 {
-    if(!story_video_open("movie/op.zpv","movie/op.wav",1283072,2048))fatal("Opening video");
-    bool paused=false;
-    while(story_video_active()&&!story_video_finished()){
-        story_video_service();swiWaitForVBlank();story_video_commit();
-        int irq=enterCriticalSection();uint32_t keys=input_down;input_down=0;leaveCriticalSection(irq);
-        if(keys&(KEY_A|KEY_START|KEY_TOUCH))break;
-        if(keys&KEY_L){paused=!paused;story_video_pause(paused);}
-        if(g_story_video_status.errors)fatal("Opening playback");
+    if(story_video_open("movie/op.zpv","movie/op.wav",1283072,2048)){
+        bool paused=false;
+        while(story_video_active()&&!story_video_finished()){
+            story_video_service();swiWaitForVBlank();story_video_commit();
+            int irq=enterCriticalSection();uint32_t keys=input_down;input_down=0;leaveCriticalSection(irq);
+            if(keys&(KEY_A|KEY_START|KEY_TOUCH))break;
+            if(keys&KEY_L){paused=!paused;story_video_pause(paused);}
+            if(g_story_video_status.errors)break;
+        }
     }
     story_video_close();audio_scene_pause(false);
     setup_displays();last_vblank=vblanks;

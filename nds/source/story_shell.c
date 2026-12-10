@@ -104,7 +104,11 @@ void story_shell_open(StoryMenuMode mode){
     }
     active=true;story_menu_init(&menu,mode,has_game);settings();
     if(mode==STORY_MENU_SAVE||mode==STORY_MENU_LOAD){
-        if(!story_save_available()){error("Writable storage is unavailable");return;}
+        if(!story_save_available()){
+            const char*reason=story_save_error();
+            error(reason&&*reason&&strcmp(reason,"Invalid save path/identity")?reason:"Writable storage is unavailable");
+            return;
+        }
         fill_slots();
     }
     status();
