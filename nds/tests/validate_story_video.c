@@ -8,11 +8,19 @@ static const char *root;
 static uint32_t cursor;
 static unsigned audio_starts;
 static bool audio_active,paused,audio_failed;
+static long short_read_at=-1;
 volatile AudioStatus g_audio_status;
 static FILE *mounted_open(const char *path,const char *mode)
 {char local[1024];assert(!strncmp(path,"nitro:/",7));snprintf(local,sizeof(local),"%s/%s",root,path+7);return fopen(local,mode);}
+static size_t mounted_read(void *data,size_t size,size_t count,FILE *file)
+{
+    if(short_read_at>=0&&ftell(file)==short_read_at){short_read_at=-1;return 0;}
+    return fread(data,size,count,file);
+}
 #define fopen mounted_open
+#define fread mounted_read
 #include "../source/story_video.c"
+#undef fread
 #undef fopen
 void audio_demo_service(void){}
 bool audio_scene_play_file(const char *p,uint32_t n,int gain,uint32_t offset,uint32_t fade)
@@ -39,9 +47,66 @@ static void check_screens(unsigned frame){
     if(frame>=4)assert(test_bg_palette[1]==0x801f);
 }
 
+static void check_lost_frame(const char *mode)
+{
+    assert(story_video_open("movie.zpv","sound.wav",66000,2048));
+    commit();check_screens(0);
+    if(!strcmp(mode,"--short-read"))short_read_at=video.index[1].offset;
+    story_video_service();
+    assert(audio_active&&audio_starts==1&&!g_story_video_status.errors);
+    if(!strcmp(mode,"--late")){
+        cursor=4*11025;
+        story_video_service();commit();
+        assert(g_story_video_status.frame==0&&g_story_video_status.skipped==2);
+        story_video_service();commit();check_screens(3);
+        story_video_service();commit();check_screens(4);
+    }else if(!strcmp(mode,"--late-commit")){
+        cursor=3*11025;
+        commit();
+        assert(g_story_video_status.frame==0&&g_story_video_status.skipped==1);
+        story_video_service();commit();
+        assert(g_story_video_status.frame==2);
+        check_screens(2);
+        story_video_service();commit();check_screens(3);
+    }else if(!strcmp(mode,"--tail")){
+        for(unsigned i=1;i<=4;i++){
+            cursor=i*11025;
+            story_video_service();commit();check_screens(i);
+        }
+        story_video_service();
+        assert(!story_video_finished()&&!g_story_video_status.errors);
+        cursor=66150;
+        story_video_service();
+        assert(story_video_finished()&&g_story_video_status.frame==4);
+        assert(g_story_video_status.recovery_attempts==1&&g_story_video_status.skipped==1);
+    }else{
+        cursor=11025;
+        story_video_service();commit();
+        if(!strcmp(mode,"--no-key")){
+            assert(story_video_finished()&&g_story_video_status.errors==1);
+            assert(g_story_video_error.frame==4&&g_story_video_status.frame==0);
+        }else{
+            assert(!story_video_finished()&&!g_story_video_status.errors);
+            assert(g_story_video_status.frame==0&&test_dma_count[0]==1);
+            cursor=4*11025;
+            story_video_service();commit();check_screens(4);
+            assert(g_story_video_status.frame==4&&g_story_video_status.skipped==3);
+            assert(g_story_video_status.recovery_attempts==1);
+            assert(!g_story_video_error.code);
+        }
+    }
+    assert(audio_active&&audio_starts==1);
+    story_video_close();
+}
+
 int main(int argc,char **argv)
 {
     assert(argc==2||argc==3);root=argv[1];
+    if(argc==3&&(!strcmp(argv[2],"--late")||!strcmp(argv[2],"--late-commit")||
+                 !strcmp(argv[2],"--lost")||!strcmp(argv[2],"--short-read")||
+                 !strcmp(argv[2],"--tail")||!strcmp(argv[2],"--no-key"))){
+        check_lost_frame(argv[2]);return 0;
+    }
     if(argc==3){
         assert(!story_video_open("movie.zpv","sound.wav",66000,2048));
         assert(!story_video_active()&&!test_sub_init_count);

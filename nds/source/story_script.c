@@ -9,6 +9,8 @@ extern void audio_demo_service(void) __attribute__((weak));
 static uint32_t u32(const uint8_t*p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static uint32_t crc32(const uint8_t*p,uint32_t n){uint32_t c=~0u;while(n--){c^=*p++;for(unsigned i=0;i<8;i++)c=(c>>1)^(0xedb88320u&-(c&1));}return ~c;}
 void story_script_close(StoryScript*s){free(s->data);memset(s,0,sizeof(*s));}
+/* The validator runs once at startup. Keep it compact for the ROM budget. */
+__attribute__((optimize("Os")))
 bool story_script_open(StoryScript*s,const char*path)
 {
     memset(s,0,sizeof(*s));FILE*f=fopen(path,"rb");

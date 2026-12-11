@@ -24,6 +24,18 @@ class StoryVideoTests(unittest.TestCase):
             executable=out/'verify.exe'
             subprocess.run([shutil.which('gcc') or 'gcc','-std=gnu11','-Wall','-Wextra','-Werror','-DZATO_NITROFS=1','-DZATO_VIDEO_VERIFY=1','-I',str(ROOT/'tests/video_stubs'),str(ROOT/'tests/validate_story_video.c'),str(ROOT/'source/asset_pack.c'),'-o',str(executable)],check=True)
             subprocess.run([str(executable),str(out)],check=True)
+            subprocess.run([str(executable),str(out),'--late'],check=True)
+            subprocess.run([str(executable),str(out),'--late-commit'],check=True)
+            subprocess.run([str(executable),str(out),'--short-read'],check=True)
+            for mode,frames in (('--lost',(1,)),('--no-key',(1,4)),('--tail',(5,))):
+                corrupt=bytearray(data)
+                for frame in frames:
+                    offset,_,_,flags=struct.unpack_from('<4I',data,88+36*frame)
+                    self.assertFalse(flags&8)
+                    self.assertEqual(data[offset],0x10)
+                    corrupt[offset]=0
+                (out/'movie.zpv').write_bytes(corrupt)
+                subprocess.run([str(executable),str(out),mode],check=True)
             for colors in (16,48,128):
                 encoder=palette.Encoder(out/'encoder')
                 try:

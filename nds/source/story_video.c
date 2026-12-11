@@ -38,7 +38,7 @@ static struct {
     uint32_t audio_errors;
     int gain,bg;
     char audio_path[48];
-    bool active,audio_started,audio_pending,seeking,paused,finished,displays_ready;
+    bool active,audio_started,audio_pending,seeking,paused,finished,displays_ready,recovering;
 } video;
 
 static bool video_fail(void)
@@ -55,6 +55,20 @@ static bool video_error(enum StoryVideoErrorCode code,uint32_t offset,
         g_story_video_error=(StoryVideoError){code,video.next,offset,bytes,bytes_read,system_error};
     }
     return false;
+}
+__attribute__((cold))
+static bool recover_frame(void)
+{
+    // A failed delta may have overwritten part of the reference frame.
+    if(!video.audio_started||video.recovering)return video_fail();
+    unsigned next=video.next+1;
+    while(next<video.h.frames&&video.index[next].key!=next)next++;
+    g_story_video_status.skipped+=next-video.next;
+    g_story_video_status.recovery_attempts++;
+    video.next=next;video.recovering=true;
+    clearerr(video.file);
+    g_story_video_error.code=0;
+    return true;
 }
 static bool video_read(uint32_t offset,void *data,uint32_t bytes)
 {
@@ -140,6 +154,12 @@ static bool prepare_bitmap(unsigned palette)
     DC_FlushRange(video.bitmap,VIDEO_BITMAP);DC_FlushRange(video.gpu_palette,512);
     return true;
 }
+static bool frame_obsolete(unsigned frame)
+{
+    // Give the renderer one frame of slack. Keep the last image at EOF.
+    return video.audio_started&&!video.paused&&frame+2<video.h.frames&&
+           video.index[frame+2].pts<=g_story_video_status.audio_frame;
+}
 static bool prepare_frame(void)
 {
     if(video.next>=video.h.frames)return true;
@@ -147,14 +167,18 @@ static bool prepare_frame(void)
     const VideoFrame *frame=&video.index[number];
     if(!decode_packet(frame)){
         video_error(STORY_VIDEO_PACKET,frame->offset,frame->bytes,frame->bytes,0);
-        return video_fail();
+        return recover_frame();
     }
     g_story_video_status.decoded++;
     if(video.seeking&&number<video.seek_target){video.next++;return true;}
+    if(frame_obsolete(number)){
+        video.next++;g_story_video_status.skipped++;return true;
+    }
     if(!prepare_bitmap(frame->palette)){
         video_error(STORY_VIDEO_PALETTE,frame->offset,frame->bytes,frame->bytes,0);
-        return video_fail();
+        return recover_frame();
     }
+    video.recovering=false;
     video.next++;
     video.prepared=number;video.seeking=false;g_story_video_status.seeking=0;
     g_story_video_status.source_hash=frame->hash;
@@ -289,8 +313,12 @@ void story_video_service(void)
             enum StoryVideoErrorCode code=g_audio_status.errors!=video.audio_errors?STORY_VIDEO_AUDIO_ERROR:STORY_VIDEO_AUDIO_UNDERRUN;
             video_error(code,0,0,0,0);video_fail();return;
         }
-        if(!video.paused&&g_story_video_status.audio_frame>=video.end_sample&&video.displayed==video.h.frames-1){
+        if(!video.paused&&g_story_video_status.audio_frame>=video.end_sample&&
+           video.next==video.h.frames&&!g_story_video_status.ready){
             video.finished=true;g_story_video_status.finished=1;return;
+        }
+        if(g_story_video_status.ready&&frame_obsolete(video.prepared)){
+            g_story_video_status.ready=0;g_story_video_status.skipped++;
         }
     }
     if(!g_story_video_status.ready)prepare_frame();
@@ -302,6 +330,9 @@ void story_video_commit(void)
     if(video.audio_started){
         audio_scene_file_timeline(&position);g_story_video_status.audio_frame=position;
         if(video.index[video.prepared].pts>position)return;
+        if(frame_obsolete(video.prepared)){
+            g_story_video_status.ready=0;g_story_video_status.skipped++;return;
+        }
     }
     bgUpdate();
     dmaCopy(video.bitmap,bgGetGfxPtr(video.bg),VIDEO_BITMAP);dmaCopy(video.gpu_palette,BG_PALETTE,512);
@@ -325,7 +356,7 @@ bool story_video_seek(uint32_t sample)
     unsigned frame=(uint64_t)sample*video.h.fps/VIDEO_RATE;if(frame>=video.h.frames)frame=video.h.frames-1;
     audio_scene_stop_file();audio_scene_pause(video.paused);
     video.next=video.index[frame].key;video.seek_target=frame;video.seek_sample=sample;
-    video.audio_started=false;video.audio_pending=true;video.seeking=true;video.finished=false;video.displayed=UINT32_MAX;
+    video.audio_started=false;video.audio_pending=true;video.seeking=true;video.finished=false;video.recovering=false;video.displayed=UINT32_MAX;
     g_story_video_status.ready=g_story_video_status.finished=0;g_story_video_status.seeking=1;
     g_story_video_status.audio_frame=sample;
     return true;

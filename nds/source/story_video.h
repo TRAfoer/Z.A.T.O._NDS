@@ -7,6 +7,8 @@ typedef struct {
     uint32_t magic,active,ready,frame,decoded,displayed,total_frames,fps,colors;
     uint32_t audio_frame,paused,seeking,finished,errors,late_frames,max_late_samples;
     uint32_t bytes,reads,commits,source_hash,requested_seek;
+    // Playback drops and jumps to a later keyframe (or the end of the video).
+    uint32_t skipped,recovery_attempts;
 } StoryVideoStatus;
 extern volatile StoryVideoStatus g_story_video_status;
 // Values appear as OPxx on the error screen. Keep existing codes stable.
