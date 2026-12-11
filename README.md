@@ -6,6 +6,10 @@
 
 仓库额外保留致谢署名图的数组头文件 `nds/source/credits_badge.h`；其本地生成脚本不纳入跟踪。
 
+## v1.0.3 更新
+
+开场视频播放中遇到坏帧时，下屏会显示错误码和帧号。上屏保留上一张正常画面，跳过损坏段后自动恢复，音频继续播放。连续发生错误时，下屏会逐行记录。正常播放时下屏保持全黑。
+
 ## v1.0.2 更新
 
 整合 [PR #4](https://github.com/TRAfoer/Z.A.T.O._NDS/pull/4)，改善烧录卡开场视频读盘和音频预填。OP 报错时可以拍下错误码和帧号，再按 A 或 START 进入标题。存档失败时会显示具体原因，既有 512 KiB 存档继续兼容。
@@ -22,9 +26,9 @@ v1.0.1 ROM **67,105,904 字节**，严格小于 64 MiB，余 **2,960 字节**。
 
 ## 正式发布
 
-[v1.0.2 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.2) · [单文件 NDS](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/download/v1.0.2/Z.A.T.O.nds) · [完整发布包](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/download/v1.0.2/ZATO_NDS_v1.0.2.zip)
+[v1.0.3 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.3) · [单文件 NDS](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/download/v1.0.3/Z.A.T.O.nds) · [完整发布包](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/download/v1.0.3/ZATO_NDS_v1.0.3.zip)
 
-[v1.0.1 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.1) 仍可下载。
+[v1.0.2 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.2) · [v1.0.1 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.1) 仍可下载。
 
 v1.0.0的普通剧情上屏稳定性修复继续保留；该版已由用户完成模拟器验证，382项自动回归通过。[旧版Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.0)仍可下载。
 
