@@ -173,7 +173,8 @@ static bool prepare_frame(void)
     }
     g_story_video_status.decoded++;
     if(video.seeking&&number<video.seek_target){video.next++;return true;}
-    if(frame_obsolete(number)){
+    // Validate a key's palette before using it as a reference, even if it is too late to show.
+    if(frame->key!=number&&frame_obsolete(number)){
         video.next++;g_story_video_status.skipped++;return true;
     }
     if(!prepare_bitmap(frame->palette)){

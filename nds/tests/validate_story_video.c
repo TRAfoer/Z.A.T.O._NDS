@@ -106,9 +106,29 @@ static void check_lost_frame(const char *mode)
     story_video_close();
 }
 
+static void check_late_bad_key(void)
+{
+    assert(story_video_open("movie.zpv","sound.wav",66000,2048));
+    commit();check_screens(0);
+    short_read_at=video.index[1].offset;
+    story_video_service();
+    assert(g_story_video_status.recovery_attempts==1&&video.next==6);
+    cursor=8*7350;
+    story_video_service();commit();
+    assert(!g_story_video_status.errors&&g_story_video_status.recovery_attempts==2);
+    assert(g_story_video_status.recovery_code==STORY_VIDEO_PALETTE&&g_story_video_status.recovery_frame==6);
+    assert(g_story_video_status.skipped==11&&test_dma_count[0]==1);
+    cursor=83790;
+    story_video_service();
+    assert(story_video_finished()&&audio_active&&audio_starts==1&&!g_story_video_status.errors);
+    story_video_close();
+}
 int main(int argc,char **argv)
 {
     assert(argc==2||argc==3);root=argv[1];
+    if(argc==3&&!strcmp(argv[2],"--late-bad-key")){
+        check_late_bad_key();return 0;
+    }
     if(argc==3&&(!strcmp(argv[2],"--late")||!strcmp(argv[2],"--late-commit")||
                  !strcmp(argv[2],"--lost")||!strcmp(argv[2],"--short-read")||
                  !strcmp(argv[2],"--tail")||!strcmp(argv[2],"--no-key"))){

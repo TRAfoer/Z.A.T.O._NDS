@@ -36,6 +36,16 @@ class StoryVideoTests(unittest.TestCase):
                     corrupt[offset]=0
                 (out/'movie.zpv').write_bytes(corrupt)
                 subprocess.run([str(executable),str(out),mode],check=True)
+            encoder=palette.Encoder(out/'late_key')
+            try:
+                base=palette.tile_bytes(((x+3*y)%64).astype(np.uint8),64)
+                key_frames=[base]*12
+                key_frames[6]=bytes([64])+base[1:]
+                late_key,_=palette.build_pack(key_frames,[first,later],colors=64,fps=3,duration_us=3_800_000,encoder=encoder)
+            finally:
+                encoder.close()
+            (out/'movie.zpv').write_bytes(late_key)
+            subprocess.run([str(executable),str(out),'--late-bad-key'],check=True)
             for colors in (16,48,128):
                 encoder=palette.Encoder(out/'encoder')
                 try:
