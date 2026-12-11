@@ -83,8 +83,13 @@ static void check_lost_frame(const char *mode)
         cursor=11025;
         story_video_service();commit();
         if(!strcmp(mode,"--no-key")){
-            assert(story_video_finished()&&g_story_video_status.errors==1);
-            assert(g_story_video_error.frame==4&&g_story_video_status.frame==0);
+            assert(!story_video_finished()&&!g_story_video_status.errors);
+            assert(g_story_video_status.frame==0&&g_story_video_status.skipped==5);
+            assert(g_story_video_status.recovery_attempts==2);
+            assert(g_story_video_status.recovery_code==STORY_VIDEO_PACKET&&g_story_video_status.recovery_frame==4);
+            cursor=66150;
+            story_video_service();
+            assert(story_video_finished()&&!g_story_video_status.errors);
         }else{
             assert(!story_video_finished()&&!g_story_video_status.errors);
             assert(g_story_video_status.frame==0&&test_dma_count[0]==1);
@@ -92,6 +97,8 @@ static void check_lost_frame(const char *mode)
             story_video_service();commit();check_screens(4);
             assert(g_story_video_status.frame==4&&g_story_video_status.skipped==3);
             assert(g_story_video_status.recovery_attempts==1);
+            assert(g_story_video_status.recovery_code==(!strcmp(mode,"--short-read")?STORY_VIDEO_READ:STORY_VIDEO_PACKET));
+            assert(g_story_video_status.recovery_frame==1);
             assert(!g_story_video_error.code);
         }
     }

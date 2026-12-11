@@ -9,6 +9,7 @@ typedef struct {
     uint32_t bytes,reads,commits,source_hash,requested_seek;
     // Playback drops and jumps to a later keyframe (or the end of the video).
     uint32_t skipped,recovery_attempts;
+    uint32_t recovery_code,recovery_frame;
 } StoryVideoStatus;
 extern volatile StoryVideoStatus g_story_video_status;
 // Values appear as OPxx on the error screen. Keep existing codes stable.

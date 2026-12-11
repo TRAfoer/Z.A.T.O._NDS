@@ -38,7 +38,7 @@ static struct {
     uint32_t audio_errors;
     int gain,bg;
     char audio_path[48];
-    bool active,audio_started,audio_pending,seeking,paused,finished,displays_ready,recovering;
+    bool active,audio_started,audio_pending,seeking,paused,finished,displays_ready;
 } video;
 
 static bool video_fail(void)
@@ -60,12 +60,14 @@ __attribute__((cold))
 static bool recover_frame(void)
 {
     // A failed delta may have overwritten part of the reference frame.
-    if(!video.audio_started||video.recovering)return video_fail();
+    if(!video.audio_started)return video_fail();
     unsigned next=video.next+1;
     while(next<video.h.frames&&video.index[next].key!=next)next++;
     g_story_video_status.skipped+=next-video.next;
+    g_story_video_status.recovery_code=g_story_video_error.code;
+    g_story_video_status.recovery_frame=g_story_video_error.frame;
     g_story_video_status.recovery_attempts++;
-    video.next=next;video.recovering=true;
+    video.next=next;
     clearerr(video.file);
     g_story_video_error.code=0;
     return true;
@@ -178,7 +180,6 @@ static bool prepare_frame(void)
         video_error(STORY_VIDEO_PALETTE,frame->offset,frame->bytes,frame->bytes,0);
         return recover_frame();
     }
-    video.recovering=false;
     video.next++;
     video.prepared=number;video.seeking=false;g_story_video_status.seeking=0;
     g_story_video_status.source_hash=frame->hash;
@@ -356,7 +357,7 @@ bool story_video_seek(uint32_t sample)
     unsigned frame=(uint64_t)sample*video.h.fps/VIDEO_RATE;if(frame>=video.h.frames)frame=video.h.frames-1;
     audio_scene_stop_file();audio_scene_pause(video.paused);
     video.next=video.index[frame].key;video.seek_target=frame;video.seek_sample=sample;
-    video.audio_started=false;video.audio_pending=true;video.seeking=true;video.finished=false;video.recovering=false;video.displayed=UINT32_MAX;
+    video.audio_started=false;video.audio_pending=true;video.seeking=true;video.finished=false;video.displayed=UINT32_MAX;
     g_story_video_status.ready=g_story_video_status.finished=0;g_story_video_status.seeking=1;
     g_story_video_status.audio_frame=sample;
     return true;

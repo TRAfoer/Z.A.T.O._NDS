@@ -820,6 +820,16 @@ static void setup_displays(void)
 }
 #ifdef ZATO_STORY_VIDEO
 __attribute__((cold))
+static void opening_recovery_notice(bool first)
+{
+    if(first){
+        diagnostic_console();
+        puts("Playback continues");
+    }
+    printf("OP%02u  Frame %u\n",
+           (unsigned)g_story_video_status.recovery_code,(unsigned)g_story_video_status.recovery_frame);
+}
+__attribute__((cold))
 static void opening_error(void)
 {
     static const char *const names[]={
@@ -855,10 +865,15 @@ static void play_opening(void)
     boot_step("OP00","Opening movie/op.zpv");
     bool opened=story_video_open("movie/op.zpv","movie/op.wav",1283072,2048);
     bool paused=false;
+    unsigned reported=0;
     while(story_video_active()&&!story_video_finished()){
         story_video_service();
         if(g_story_video_status.errors)break;
         swiWaitForVBlank();story_video_commit();
+        if(reported!=g_story_video_status.recovery_attempts){
+            opening_recovery_notice(reported==0);
+            reported=g_story_video_status.recovery_attempts;
+        }
         int irq=enterCriticalSection();uint32_t keys=input_down;input_down=0;leaveCriticalSection(irq);
         if(keys&(KEY_A|KEY_START|KEY_TOUCH))break;
         if(keys&KEY_L){paused=!paused;story_video_pause(paused);}
