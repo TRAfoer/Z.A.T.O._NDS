@@ -6,17 +6,25 @@
 
 仓库额外保留致谢署名图的数组头文件 `nds/source/credits_badge.h`；其本地生成脚本不纳入跟踪。
 
-## v1.0.1更新
+## v1.0.2 更新
+
+整合 [PR #4](https://github.com/TRAfoer/Z.A.T.O._NDS/pull/4)，改善烧录卡开场视频读盘和音频预填。OP 报错时可以拍下错误码和帧号，再按 A 或 START 进入标题。存档失败时会显示具体原因，既有 512 KiB 存档继续兼容。
+
+DeSmuME 中完整 OP、12 点暂停、跳过、故障恢复、三页上屏和 FAT 存档冷读通过。84 个 NitroFS 素材与 v1.0.1 逐字节一致。正式 ROM 为 **67,108,464 字节**，低于 64 MiB 上限 400 字节。R4、DSpico、DraStic 和 Android melonDS 仍待回测。
+
+## v1.0.1 更新
 
 已逐镜头缓解开场视频色带：回收重复调色板槽位补充渐变色，在适合的平滑背景使用固定4×4弱有序抖动；先无损回收视频包中的冗余整帧，再按容量预算挑选处理方案。字幕、灰影、描边、黑白区域、逐字效果与音轨保持，原上屏三页切换、UI声音及致谢图也完整保留。
 
-完整包为 `ZATO_NDS_v1.0.1.zip`，主程序为 `Z.A.T.O.nds`，下载链接见下方Release。旧v1.0.0发布包和成品备份保留。当前ROM **67,105,904字节**（63.997177MiB），严格小于64MiB，余 **2,960字节**；SHA256：`8b8a2f0eabb060fb54c4cdf5583e24676e2a1dacba8f2b8f9789444f818cccb3`。
+v1.0.1 ROM **67,105,904 字节**，严格小于 64 MiB，余 **2,960 字节**。SHA-256 为 `8b8a2f0eabb060fb54c4cdf5583e24676e2a1dacba8f2b8f9789444f818cccb3`。
 
 完整1746帧、91次定位解码及最终ROM无暂停播放/暂停压力测试通过，迟帧0；真实FAT512KiB存档和新进程冷读、三页/菜单/历史回归通过。43项针对性测试通过。色带得到缓解，部分细微色板边界变化仍保留；未重新逐句通关或验证实体机吞吐。新包附完整有声预览、前后对比和校验文件。
 
 ## 正式发布
 
-[v1.0.1 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.1) · [单文件NDS](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/download/v1.0.1/Z.A.T.O.nds) · [完整发布包](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/download/v1.0.1/ZATO_NDS_v1.0.1.zip)
+[v1.0.2 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.2) · [单文件 NDS](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/download/v1.0.2/Z.A.T.O.nds) · [完整发布包](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/download/v1.0.2/ZATO_NDS_v1.0.2.zip)
+
+[v1.0.1 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.1) 仍可下载。
 
 v1.0.0的普通剧情上屏稳定性修复继续保留；该版已由用户完成模拟器验证，382项自动回归通过。[旧版Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.0)仍可下载。
 

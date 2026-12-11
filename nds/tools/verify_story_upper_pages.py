@@ -126,17 +126,23 @@ class Probe(cold.Probe):
             self.step(('A',) if skip else ())
         raise AssertionError(('OP/Title handoff timeout', self.state))
 
-    def pixels(self, name):
+    def pixels(self, name, animated=False):
         """At a deliberately stable scene, compare all98304 displayed RGB5 channels."""
         self.settle(20)
-        before = self.n.read(self.upper_address, 98304)
         self.n.emu.want_video = True
         try:
-            self.settle(6)
+            # Title stars update every four ticks. Find a single scanout
+            # bracketed by the same RAM pixels, rather than spanning updates.
+            for _ in range(24 if animated else 1):
+                before = self.n.read(self.upper_address, 98304)
+                self.settle(1 if animated else 6)
+                after = self.n.read(self.upper_address, 98304)
+                if before == after:
+                    break
+            else:
+                raise AssertionError(('pixel oracle requires stable upper RAM', name))
         finally:
             self.n.emu.want_video = False
-        after = self.n.read(self.upper_address, 98304)
-        assert before == after, ('pixel oracle requires stable upper RAM', name)
         image = self.n.emu.frame
         assert image is not None and image.size == (256, 384), (name, None if image is None else image.size)
         rgb = np.asarray(image)[:192, :256, :3].astype(np.uint16)
@@ -151,7 +157,7 @@ class Probe(cold.Probe):
     def opening_and_transitions(self):
         self.stage = 'opening_and_title'
         self.boot_title()
-        title = self.pixels('title_after_op')
+        title = self.pixels('title_after_op', animated=True)
         self.stage = 'first_consecutive_dissolves'
         self.edge('A', lambda state: not state['shell']['active'])
         controller = cold.native.ManualController()
