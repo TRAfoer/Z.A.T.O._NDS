@@ -37,6 +37,17 @@ static void error(const char*s){
     g_story_shell_status.save_errors++;active=true;
     story_menu_message(&menu,STORY_MENU_PROMPT_ERROR,s);status();
 }
+static void save_error(const char *code,unsigned slot,const char *detail){
+    char message[104];
+    if(slot==NONE)snprintf(message,sizeof(message),"%.24s\n%.64s",code,detail);
+    else snprintf(message,sizeof(message),"%.24s - slot %u\n%.60s",code,slot+1,detail);
+    error(message);
+}
+__attribute__((noinline))
+static bool require_save_storage(void){
+    if(story_save_available())return true;
+    save_error("S00 Storage unavailable",NONE,story_save_error());return false;
+}
 static void fill_slots(void){
     unsigned ids[10],n=0,first=0;
     if(menu.page==STORY_MENU_PAGE_AUTO||menu.page==STORY_MENU_PAGE_QUICK){
@@ -104,11 +115,7 @@ void story_shell_open(StoryMenuMode mode){
     }
     active=true;story_menu_init(&menu,mode,has_game);settings();
     if(mode==STORY_MENU_SAVE||mode==STORY_MENU_LOAD){
-        if(!story_save_available()){
-            const char*reason=story_save_error();
-            error(reason&&*reason&&strcmp(reason,"Invalid save path/identity")?reason:"Writable storage is unavailable");
-            return;
-        }
+        if(!require_save_storage())return;
         fill_slots();
     }
     status();
@@ -127,6 +134,7 @@ static bool write_point(unsigned slot,bool automatic){
 static bool unlocked(unsigned bit){
     const StorySaveGlobals*g=story_save_globals();return bit<64&&(g->unlocks[bit>>5]&(1u<<(bit&31)));
 }
+__attribute__((optimize("Os")))
 static void dispatch(StoryMenuAction a,bool confirmed){
     switch(a.kind){
     case STORY_MENU_NONE:case STORY_MENU_CANCEL:break;
@@ -142,10 +150,11 @@ static void dispatch(StoryMenuAction a,bool confirmed){
     case STORY_MENU_QUICK_SAVE:
         if(has_game){
             /* The point was captured before the bar covered the dialogue. */
+            if(!require_save_storage())break;
             if(!point_ready){error("This scene is not a save point");break;}
             g_story_shell_status.io_epoch++;
             unsigned slot=story_save_ring_slot(STORY_SAVE_QUICK_FIRST,STORY_SAVE_RING_COUNT);
-            if(slot==NONE||!write_point(slot,false)){error(story_save_error());break;}
+            if(slot==NONE||!write_point(slot,false)){save_error("S03 Save failed",slot,story_save_error());break;}
             resume();
         }break;
     case STORY_MENU_QUICK_LOAD:if(has_game)story_shell_quickload();break;
@@ -163,15 +172,15 @@ static void dispatch(StoryMenuAction a,bool confirmed){
         StorySaveMeta m;g_story_shell_status.io_epoch++;
         bool ok=story_save_info((unsigned)a.value,&m);
         if((!ok||m.valid)&&!confirmed){story_menu_confirm(&menu,STORY_MENU_PROMPT_OVERWRITE,a.kind,a.value);break;}
-        if(!write_point((unsigned)a.value,false)){error(story_save_error());break;}
+        if(!write_point((unsigned)a.value,false)){save_error("S03 Save failed",(unsigned)a.value,story_save_error());break;}
         fill_slots();story_menu_message(&menu,STORY_MENU_PROMPT_SAVED,NULL);break;
     }
     case STORY_MENU_LOAD_SLOT:{
         if(a.value<0||(unsigned)a.value>=STORY_SAVE_SLOT_COUNT){error("Invalid load slot");break;}
         if(has_game&&!confirmed){story_menu_confirm(&menu,STORY_MENU_PROMPT_LOAD,a.kind,a.value);break;}
         StorySaveMeta m;uint8_t data[768],thumb[3072];g_story_shell_status.io_epoch++;
-        if(!story_save_read((unsigned)a.value,&m,data,thumb)||!m.valid){error(story_save_error());break;}
-        if(!ops||!ops->restore||!ops->restore(context,data)){error("Unable to restore this save");break;}
+        if(!story_save_read((unsigned)a.value,&m,data,thumb)){save_error("S04 Load failed",(unsigned)a.value,story_save_error());break;}
+        if(!ops||!ops->restore||!ops->restore(context,data)){save_error("S05 Restore failed",(unsigned)a.value,"Unable to restore this save");break;}
         has_game=true;last_chapter=m.chapter;auto_pending=false;
         g_story_shell_status.load_ops++;g_story_shell_status.last_slot=(unsigned)a.value;
         audio_scene_volumes(story_save_globals()->music_q12,story_save_globals()->sfx_q12);resume();break;
@@ -180,7 +189,7 @@ static void dispatch(StoryMenuAction a,bool confirmed){
         if(a.value<0||(unsigned)a.value>=STORY_SAVE_SLOT_COUNT){error("Invalid delete slot");break;}
         if(!confirmed){story_menu_confirm(&menu,STORY_MENU_PROMPT_DELETE,a.kind,a.value);break;}
         g_story_shell_status.io_epoch++;
-        if(!story_save_delete((unsigned)a.value)){error(story_save_error());break;}
+        if(!story_save_delete((unsigned)a.value)){save_error("S06 Delete failed",(unsigned)a.value,story_save_error());break;}
         fill_slots();break;
     case STORY_MENU_PAGE_CHANGED:fill_slots();break;
     case STORY_MENU_SETTINGS_CHANGED:{
@@ -257,6 +266,10 @@ uint32_t story_shell_version(uint32_t ticks){
     return story_menu_version(&menu,ticks)^(g_story_shell_status.io_epoch*104729u);
 }
 void story_shell_quicksave(void){
+    if(!story_save_available()){
+        if(!active)story_shell_open(STORY_MENU_GAME);
+        require_save_storage();return;
+    }
     if(!capture()){
         if(!active)story_shell_open(STORY_MENU_GAME);
         error("This scene is not a save point");return;
@@ -265,15 +278,20 @@ void story_shell_quicksave(void){
     unsigned slot=story_save_ring_slot(STORY_SAVE_QUICK_FIRST,STORY_SAVE_RING_COUNT);
     if(slot==NONE||!write_point(slot,false)){
         if(!active)story_shell_open(STORY_MENU_GAME);
-        error(story_save_error());return;
+        save_error("S03 Save failed",slot,story_save_error());return;
     }
     if(!active&&ops&&ops->resume)ops->resume(context);
     status();
 }
 void story_shell_quickload(void){
     if(!active)story_shell_open(STORY_MENU_GAME);
+    if(!require_save_storage())return;
     unsigned slot;g_story_shell_status.io_epoch++;
-    if(!story_save_recent(STORY_SAVE_QUICK_FIRST,10,&slot,1)){error("No quick save");return;}
+    if(!story_save_recent(STORY_SAVE_QUICK_FIRST,10,&slot,1)){
+        const char *detail=story_save_error();
+        if(*detail)save_error("S04 Load failed",NONE,detail);else error("No quick save");
+        return;
+    }
     dispatch((StoryMenuAction){STORY_MENU_LOAD_SLOT,(int)slot},false);
 }
 void story_shell_language(bool bilingual){

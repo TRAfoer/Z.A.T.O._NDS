@@ -38,6 +38,9 @@ class StoryVideoTests(unittest.TestCase):
             corrupt=bytearray(data);info=palette.inspect_pack(data);corrupt[info['payload_offset']]=0;invalid.append(corrupt)
             for corrupt in invalid:
                 (out/'movie.zpv').write_bytes(corrupt);subprocess.run([str(executable),str(out),'--reject'],check=True)
+            corrupt=bytearray(data);struct.pack_into('<I',corrupt,88+36*4+20,0)
+            (out/'movie.zpv').write_bytes(corrupt)
+            subprocess.run([str(executable),str(out),'--bad-index'],check=True)
 
 
 if __name__=='__main__':unittest.main()

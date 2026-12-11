@@ -523,6 +523,8 @@ static void open_stream(bool manual)
     mmStreamVolume(127);
 }
 
+/* Keep cold setup code small to leave room for compatibility diagnostics. */
+__attribute__((optimize("Os")))
 bool audio_demo_init(void)
 {
     audio_ui_stop();
@@ -663,6 +665,7 @@ done:
     fclose(file); return good;
 }
 
+__attribute__((optimize("Os")))
 bool audio_scene_play_file(const char *path, uint32_t true_frames, int gain_q12,
                            uint32_t offset_frames, uint32_t fade_frames)
 {

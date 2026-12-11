@@ -1,12 +1,14 @@
 #include "story_video.h"
 #include "audio_demo.h"
 #include "asset_pack.h"
+#include <errno.h>
 #include <nds.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 volatile StoryVideoStatus g_story_video_status;
+StoryVideoError g_story_video_error;
 #ifdef ZATO_NITROFS
 #define VIDEO_RATE 22050u
 #define VIDEO_PACKET 65536u
@@ -43,18 +45,32 @@ static bool video_fail(void)
 {
     g_story_video_status.errors++; video.finished=true;
     g_story_video_status.finished=1;
-    audio_scene_stop_file();
+    return false;
+}
+__attribute__((cold,noinline))
+static bool video_error(enum StoryVideoErrorCode code,uint32_t offset,
+                        uint32_t bytes,uint32_t bytes_read,int system_error)
+{
+    if(!g_story_video_error.code){
+        g_story_video_error=(StoryVideoError){code,video.next,offset,bytes,bytes_read,system_error};
+    }
     return false;
 }
 static bool video_read(uint32_t offset,void *data,uint32_t bytes)
 {
-    if(offset>video.h.file_bytes||bytes>video.h.file_bytes-offset||fseek(video.file,offset,SEEK_SET))return false;
+    if(offset>video.h.file_bytes||bytes>video.h.file_bytes-offset)
+        return video_error(STORY_VIDEO_READ,offset,bytes,0,0);
+    errno=0;
+    if(fseek(video.file,offset,SEEK_SET))return video_error(STORY_VIDEO_SEEK,offset,bytes,0,errno);
     uint8_t *out=data;
     while(bytes){
+        /* Yield between reads so one packet cannot monopolize storage. */
         unsigned count=bytes>2048?2048:bytes;
-        if(fread(out,1,count,video.file)!=count)return false;
+        errno=0;
+        unsigned received=fread(out,1,count,video.file);
+        if(received!=count)return video_error(STORY_VIDEO_READ,offset,count,received,errno);
         g_story_video_status.bytes+=count;g_story_video_status.reads++;
-        out+=count;bytes-=count;
+        out+=count;bytes-=count;offset+=count;
         audio_demo_service();
     }
     return true;
@@ -66,7 +82,6 @@ static bool decode_packet(const VideoFrame *frame)
     if(!video_read(frame->offset,video.packet,frame->bytes))return false;
     if(frame->flags&VIDEO_RAW_PACKET)memcpy(video.work,video.packet,bytes);
     else if(lz10_decode(video.packet,frame->bytes,video.work,VIDEO_PACKET)!=(int)bytes)return false;
-    audio_demo_service();
     unsigned mode=frame->flags&~VIDEO_RAW_PACKET;
     if(mode==VIDEO_KEY)memcpy(video.raw,video.work,raw);
     else if(mode==VIDEO_XOR){
@@ -103,7 +118,6 @@ static bool prepare_bitmap(unsigned palette)
     unsigned colors=video.h.colors;
     memset(video.bitmap,0,256*24);memset(video.bitmap+256*168,0,256*24);
     for(unsigned ty=0;ty<18;ty++)for(unsigned tx=0;tx<32;tx++){
-        if(ty&&!tx&&!(ty%6))audio_demo_service();
         const uint8_t *src=video.raw+(ty*32+tx)*(colors==16?32:64);
         uint32_t *dest=(uint32_t*)(video.bitmap+(ty*8+24)*256+tx*8);
         for(unsigned y=0;y<8;y++){
@@ -131,10 +145,17 @@ static bool prepare_frame(void)
     if(video.next>=video.h.frames)return true;
     unsigned number=video.next;
     const VideoFrame *frame=&video.index[number];
-    if(!decode_packet(frame))return video_fail();
-    video.next++;g_story_video_status.decoded++;
-    if(video.seeking&&number<video.seek_target)return true;
-    if(!prepare_bitmap(frame->palette))return video_fail();
+    if(!decode_packet(frame)){
+        video_error(STORY_VIDEO_PACKET,frame->offset,frame->bytes,frame->bytes,0);
+        return video_fail();
+    }
+    g_story_video_status.decoded++;
+    if(video.seeking&&number<video.seek_target){video.next++;return true;}
+    if(!prepare_bitmap(frame->palette)){
+        video_error(STORY_VIDEO_PALETTE,frame->offset,frame->bytes,frame->bytes,0);
+        return video_fail();
+    }
+    video.next++;
     video.prepared=number;video.seeking=false;g_story_video_status.seeking=0;
     g_story_video_status.source_hash=frame->hash;
     __asm__ volatile("":::"memory");g_story_video_status.ready=1;
@@ -158,21 +179,25 @@ static bool validate_header(uint32_t size)
 }
 static bool validate_index(void)
 {
-    uint32_t offset=video.h.payload_at,key=0,maximum=0;
-    for(unsigned i=0;i<video.h.frames;i++){
+    uint32_t offset=video.h.payload_at,key=0,maximum=0,i;
+    for(i=0;i<video.h.frames;i++){
         const VideoFrame *f=&video.index[i];unsigned mode=f->flags&~VIDEO_RAW_PACKET;
         if(f->offset!=offset||!f->bytes||f->bytes>video.h.max_packed||f->offset>video.h.file_bytes||
            f->bytes>video.h.file_bytes-f->offset||!f->decoded||f->decoded>VIDEO_PACKET||f->reserved||
            (mode!=VIDEO_KEY&&mode!=VIDEO_XOR&&mode!=VIDEO_TILE&&mode!=VIDEO_SKIP)||
            ((f->flags&VIDEO_RAW_PACKET)&&f->bytes!=f->decoded)||
            ((mode==VIDEO_KEY||mode==VIDEO_XOR)&&f->decoded!=video.h.raw_bytes)||
-           f->palette!=i/(video.h.fps*2)||f->pts!=(uint64_t)i*VIDEO_RATE/video.h.fps)return false;
+           f->palette!=i/(video.h.fps*2)||f->pts!=(uint64_t)i*VIDEO_RATE/video.h.fps)goto invalid;
         if(mode==VIDEO_KEY)key=i;
-        if(!(i%(video.h.fps*2))&&mode!=VIDEO_KEY)return false;
-        if(f->key!=key||i-key>=video.h.fps*2)return false;
+        if(!(i%(video.h.fps*2))&&mode!=VIDEO_KEY)goto invalid;
+        if(f->key!=key||i-key>=video.h.fps*2)goto invalid;
         offset+=f->bytes;if(f->bytes>maximum)maximum=f->bytes;
     }
-    return offset==video.h.file_bytes&&maximum==video.h.max_packed;
+    if(offset==video.h.file_bytes&&maximum==video.h.max_packed)return true;
+invalid:
+    video_error(STORY_VIDEO_INDEX,video.h.index_at+i*sizeof(VideoFrame),0,0,0);
+    g_story_video_error.frame=i;
+    return false;
 }
 
 void story_video_close(void)
@@ -183,32 +208,48 @@ void story_video_close(void)
     free(video.index);free(video.palettes);free(video.raw);free(video.work);free(video.packet);free(video.bitmap);
     memset(&video,0,sizeof(video));g_story_video_status.active=g_story_video_status.ready=0;
 }
+__attribute__((optimize("Os")))
 bool story_video_open(const char *path,const char *audio_path,uint32_t audio_frames,int gain)
 {
+    memset(&g_story_video_error,0,sizeof(g_story_video_error));
     if(!path||!*path||strlen(path)>=96||path[0]=='/'||strchr(path,':')||strchr(path,'\\')||strstr(path,"..")||
-       !audio_path||!*audio_path||strlen(audio_path)>=sizeof(video.audio_path)||!audio_frames||gain<0)return false;
+       !audio_path||!*audio_path||strlen(audio_path)>=sizeof(video.audio_path)||!audio_frames||gain<0)
+        return video_error(STORY_VIDEO_ARGUMENT,0,0,0,0);
     story_video_close();memset((void*)&g_story_video_status,0,sizeof(g_story_video_status));
     g_story_video_status.magic=0x4449565a;g_story_video_status.requested_seek=UINT32_MAX;
-    char full[112];snprintf(full,sizeof(full),"nitro:/%s",path);video.file=fopen(full,"rb");
-    if(!video.file)goto failed;
-    if(fseek(video.file,0,SEEK_END))goto failed;
+    char full[112];snprintf(full,sizeof(full),"nitro:/%s",path);
+    errno=0;video.file=fopen(full,"rb");
+    if(!video.file){video_error(STORY_VIDEO_OPEN,0,0,0,errno);goto failed;}
+    errno=0;
+    if(fseek(video.file,0,SEEK_END)){video_error(STORY_VIDEO_SEEK,0,0,0,errno);goto failed;}
     long size=ftell(video.file);
-    if(size<(long)sizeof(VideoHeader)||fseek(video.file,0,SEEK_SET)||
-       fread(&video.h,1,sizeof(video.h),video.file)!=sizeof(video.h)||!validate_header(size))goto failed;
+    if(size<0||fseek(video.file,0,SEEK_SET)){video_error(STORY_VIDEO_SEEK,0,0,0,errno);goto failed;}
+    errno=0;
+    unsigned header_read=fread(&video.h,1,sizeof(video.h),video.file);
+    if(header_read!=sizeof(video.h)||!validate_header(size)){
+        video_error(STORY_VIDEO_HEADER,0,sizeof(video.h),header_read,errno);goto failed;
+    }
+    g_story_video_status.total_frames=video.h.frames;
+    g_story_video_status.fps=video.h.fps;g_story_video_status.colors=video.h.colors;
     video.index=malloc(video.h.frames*sizeof(VideoFrame));video.palettes=malloc(video.h.families*video.h.colors*2);
     video.raw=malloc(video.h.raw_bytes);video.work=malloc(VIDEO_PACKET);video.packet=malloc(video.h.max_packed);
     video.bitmap=malloc(VIDEO_BITMAP);
-    if(!video.index||!video.palettes||!video.raw||!video.work||!video.packet||!video.bitmap||
-       !video_read(video.h.index_at,video.index,video.h.frames*sizeof(VideoFrame))||!validate_index()||
-       !video_read(video.h.palette_at,video.palettes,video.h.families*video.h.colors*2))goto failed;
+    if(!video.index||!video.palettes||!video.raw||!video.work||!video.packet||!video.bitmap){
+        video_error(STORY_VIDEO_MEMORY,0,0,0,0);goto failed;
+    }
+    unsigned index_bytes=video.h.frames*sizeof(VideoFrame);
+    if(!video_read(video.h.index_at,video.index,index_bytes))goto failed;
+    if(!validate_index())goto failed;
+    if(!video_read(video.h.palette_at,video.palettes,video.h.families*video.h.colors*2))goto failed;
     video.audio_frames=audio_frames;video.gain=gain;strcpy(video.audio_path,audio_path);
     video.end_sample=((uint64_t)video.h.duration_us*VIDEO_RATE+999999)/1000000;
     // A standalone file may have encoder tail padding, never missing content.
-    if(audio_frames>video.end_sample||video.end_sample-audio_frames>VIDEO_RATE)goto failed;
+    if(audio_frames>video.end_sample||video.end_sample-audio_frames>VIDEO_RATE){
+        video_error(STORY_VIDEO_AUDIO_LENGTH,0,0,0,0);goto failed;
+    }
     audio_scene_stop(true,0);audio_scene_stop(false,0);audio_scene_pause(false);
     video.active=true;video.audio_pending=true;video.displayed=UINT32_MAX;
-    g_story_video_status.active=1;g_story_video_status.total_frames=video.h.frames;
-    g_story_video_status.fps=video.h.fps;g_story_video_status.colors=video.h.colors;
+    g_story_video_status.active=1;
     if(!prepare_frame())goto failed;
     videoSetMode(MODE_5_2D);vramSetBankB(VRAM_B_MAIN_BG_0x06020000);
     bgHide(2);video.bg=bgInit(3,BgType_Bmp8,BgSize_B8_256x256,8,0);
@@ -220,7 +261,7 @@ bool story_video_open(const char *path,const char *audio_path,uint32_t audio_fra
     BG_PALETTE_SUB[0]=0;video.displays_ready=true;
     return true;
 failed:
-    story_video_close();g_story_video_status.errors++;return false;
+    story_video_close();if(!g_story_video_status.errors)g_story_video_status.errors=1;return false;
 }
 void story_video_service(void)
 {
@@ -232,8 +273,10 @@ void story_video_service(void)
     }
     if(video.audio_pending&&!video.seeking&&video.displayed==video.prepared&&!g_story_video_status.ready){
         audio_scene_pause(video.paused);
+        errno=0;
         if(!audio_scene_play_file(video.audio_path,video.audio_frames,video.gain,
                                  video.seek_sample>video.audio_frames?video.audio_frames:video.seek_sample,0)){
+            video_error(STORY_VIDEO_AUDIO_START,0,0,0,errno);
             video_fail();return;
         }
         video.audio_started=true;video.audio_pending=false;
@@ -242,7 +285,10 @@ void story_video_service(void)
     if(video.audio_started){
         uint32_t position;
         if(audio_scene_file_timeline(&position))g_story_video_status.audio_frame=position;
-        if(g_audio_status.errors!=video.audio_errors||audio_scene_file_failed()){video_fail();return;}
+        if(g_audio_status.errors!=video.audio_errors||audio_scene_file_failed()){
+            enum StoryVideoErrorCode code=g_audio_status.errors!=video.audio_errors?STORY_VIDEO_AUDIO_ERROR:STORY_VIDEO_AUDIO_UNDERRUN;
+            video_error(code,0,0,0,0);video_fail();return;
+        }
         if(!video.paused&&g_story_video_status.audio_frame>=video.end_sample&&video.displayed==video.h.frames-1){
             video.finished=true;g_story_video_status.finished=1;return;
         }

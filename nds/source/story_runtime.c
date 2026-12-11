@@ -1,6 +1,7 @@
 #ifdef ZATO_STORY_DEMO
 #include <nds.h>
 #include <filesystem.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include "story_runtime.h"
@@ -682,6 +683,9 @@ static void commit(void)
     /* Normally staged by prepare(), before the VBlank wait. */
     if(upper_dirty&&upper_stage_page==NONE)stage_upper();
     publish_upper();
+#ifdef ZATO_STORY_DIAGNOSTICS
+    if(!g_story_status.ready){videoSetModeSub(MODE_5_2D);bgShow(bottom);}
+#endif
     if(lower_dirty)upload_lower();
     const SceneTextInfo*t=story_text_info(flow.text_id);
     bool acknowledged=!story_shell_active()&&!reviewing&&(!debug||(t&&t->mode==3));
@@ -754,12 +758,50 @@ static void touch_action(void)
     if(scroll_manual){scroll_manual=false;lower_valid=false;return;}
     story_flow_advance(&flow);
 }
-static void fatal(const char*what)
+static void diagnostic_console(void)
 {
-    stop_audio();g_story_status.errors++;
-    videoSetModeSub(MODE_0_2D);consoleInit(NULL,0,BgType_Text4bpp,BgSize_T_256x256,31,0,false,true);
-    printf("ZATO STORY CHAIN\n%s\nText: %.60s\nGfx: %.60s\nSpecial: %.60s\n",what,story_text_error(),story_gfx_error(),scene_gfx_error());
+    videoSetModeSub(MODE_0_2D);
+    consoleInit(NULL,0,BgType_Text4bpp,BgSize_T_256x256,31,0,false,true);
+    BG_PALETTE_SUB[0]=0;
+    consoleClear();
+}
+#ifdef ZATO_STORY_DIAGNOSTICS
+__attribute__((noinline))
+static void boot_step(const char *code,const char *step)
+{
+    diagnostic_console();
+    printf("ZATO DIAGNOSTICS\nSTARTUP %s\n%s\n",code,step);
+}
+#else
+#define boot_step(code,step) ((void)0)
+#endif
+
+static _Noreturn void fatal_halt(void)
+{
+    // Render the report before any audio teardown that may itself fail.
+    g_story_status.errors++;
+    stop_audio();
     while(1)swiWaitForVBlank();
+}
+__attribute__((cold))
+static _Noreturn void fatal(const char *code,const char *what,const char *detail,int system_error)
+{
+    diagnostic_console();
+    printf("ZATO ERROR %s\n%.32s\n",code,what);
+    if(detail&&*detail)printf("%.64s\n",detail);
+    if(system_error)printf("errno %d\n",system_error);
+    if(flow.script){
+        printf("Chapter %lu  PC %lu\nLine %lu  Text %lu\n",
+               (unsigned long)flow.chapter+1,(unsigned long)flow.pc,
+               (unsigned long)flow.line,(unsigned long)flow.text_id);
+        const char *text=story_text_error(),*gfx=story_gfx_error(),*special=scene_gfx_error();
+        if(*text)printf("Text %.58s\n",text);
+        if(*gfx)printf("Gfx %.59s\n",gfx);
+        if(*special)printf("Scene %.57s\n",special);
+        printf("Audio errors %lu\n",(unsigned long)g_audio_status.errors);
+    }
+    printf("\nPhoto both screens.\n");
+    fatal_halt();
 }
 static void setup_displays(void)
 {
@@ -777,48 +819,100 @@ static void setup_displays(void)
     REG_BLDCNT=0;upper_valid=lower_valid=false;
 }
 #ifdef ZATO_STORY_VIDEO
+__attribute__((cold))
+static void opening_error(void)
+{
+    static const char *const names[]={
+        "Unknown OP error","Invalid OP arguments","Cannot open op.zpv",
+        "Video seek failed","Invalid video header","Out of video memory",
+        "Video read failed","Invalid video index","Video decode failed",
+        "Invalid palette index","Cannot start op.wav","Audio stream error",
+        "Audio buffer underrun","Invalid OP audio length"
+    };
+    const StoryVideoError *error=&g_story_video_error;
+    unsigned code=error->code;
+    diagnostic_console();
+    printf("ZATO ERROR OP%02u\n%s\n\n",code,code<sizeof(names)/sizeof(*names)?names[code]:names[0]);
+    if(g_story_video_status.displayed)
+        printf("Last shown frame %lu\n",(unsigned long)g_story_video_status.frame);
+    printf("Next frame %lu  of %lu\nAudio sample %lu\n",
+           (unsigned long)error->frame,(unsigned long)g_story_video_status.total_frames,
+           (unsigned long)g_story_video_status.audio_frame);
+    if(error->offset||error->bytes)printf("Video offset 0x%lX\n",(unsigned long)error->offset);
+    if(error->bytes)printf("Bytes %lu/%lu\n",(unsigned long)error->bytes_read,(unsigned long)error->bytes);
+    if(error->system_error)printf("errno %d\n",error->system_error);
+    printf("Audio errors %lu\nMusic underruns %lu\n\nPhoto both screens.\nA/START: title\n",
+           (unsigned long)g_audio_status.errors,(unsigned long)g_audio_status.music_underruns);
+    audio_scene_stop_file();
+    clear_input();
+    for(;;){
+        swiWaitForVBlank();
+        if(input_down&(KEY_A|KEY_START))break;
+    }
+}
 static void play_opening(void)
 {
-    if(story_video_open("movie/op.zpv","movie/op.wav",1283072,2048)){
-        bool paused=false;
-        while(story_video_active()&&!story_video_finished()){
-            story_video_service();swiWaitForVBlank();story_video_commit();
-            int irq=enterCriticalSection();uint32_t keys=input_down;input_down=0;leaveCriticalSection(irq);
-            if(keys&(KEY_A|KEY_START|KEY_TOUCH))break;
-            if(keys&KEY_L){paused=!paused;story_video_pause(paused);}
-            if(g_story_video_status.errors)break;
-        }
+    boot_step("OP00","Opening movie/op.zpv");
+    bool opened=story_video_open("movie/op.zpv","movie/op.wav",1283072,2048);
+    bool paused=false;
+    while(story_video_active()&&!story_video_finished()){
+        story_video_service();
+        if(g_story_video_status.errors)break;
+        swiWaitForVBlank();story_video_commit();
+        int irq=enterCriticalSection();uint32_t keys=input_down;input_down=0;leaveCriticalSection(irq);
+        if(keys&(KEY_A|KEY_START|KEY_TOUCH))break;
+        if(keys&KEY_L){paused=!paused;story_video_pause(paused);}
     }
+    if(!opened||g_story_video_status.errors)opening_error();
     story_video_close();audio_scene_pause(false);
     setup_displays();last_vblank=vblanks;
     int irq=enterCriticalSection();input_down=0;leaveCriticalSection(irq);
 }
 #endif
-int story_demo_main(int argc,char**argv)
+__attribute__((noinline,optimize("Os")))
+static void boot_story(int argc,char **argv)
 {
     powerOn(POWER_ALL_2D);lcdMainOnTop();videoSetMode(MODE_5_2D);videoSetModeSub(MODE_5_2D);
     vramSetBankA(VRAM_A_MAIN_BG_0x06000000);vramSetBankB(VRAM_B_MAIN_BG_0x06020000);vramSetBankC(VRAM_C_SUB_BG);
     setup_displays();
     g_story_status.magic=0x5254535a;g_story_status.requested_chapter=NONE;
-    if(!nitroFSInit(NULL))fatal("NitroFS mount failed; use Wood");
-    if(!audio_demo_init())fatal("Audio catalog");
-    if(!story_text_open("nitro:/story/text.bin"))fatal("Text package");
-    if(!story_script_open(&script,"nitro:/story/script.bin"))fatal(script.error);
-    if(!story_history_open(&history,&script))fatal("History timing allocation");
-    if(!story_gfx_open("nitro:/assets.zat","nitro:/story/gfx.bin"))fatal("Graphics catalog");
+    boot_step("B01","Mount NitroFS");
+    errno=0;
+    if(!nitroFSInit(NULL))fatal("B01","NitroFS mount failed","Check ROM and loader.",errno);
+    boot_step("B02","Audio / Maxmod");
+    if(!audio_demo_init())fatal("B02","Audio initialization failed","audio/index.bin or Maxmod",0);
+    boot_step("B03","Dialogue data");
+    if(!story_text_open("nitro:/story/text.bin"))fatal("B03","Dialogue data failed",story_text_error(),0);
+    boot_step("B04","Story script");
+    if(!story_script_open(&script,"nitro:/story/script.bin"))fatal("B04","Story script failed",script.error,0);
+    boot_step("B05","History state");
+    if(!story_history_open(&history,&script))fatal("B05","History initialization failed",NULL,0);
+    boot_step("B06","Graphics catalog");
+    if(!story_gfx_open("nitro:/assets.zat","nitro:/story/gfx.bin"))fatal("B06","Graphics catalog failed",story_gfx_error(),0);
     irqSet(IRQ_VBLANK,input_vblank);irqEnable(IRQ_VBLANK);last_vblank=vblanks;
 #ifdef ZATO_STORY_VIDEO
     play_opening();
 #endif
     backend.loading=true;
-    if(!story_flow_init(&flow,&script,&flow_ops,NULL)||!finish_loading())fatal("Initial story state");
-    if(!story_menu_open("nitro:/story/menu.bin"))fatal("Menu package");
-    bool writable=story_save_fat_open(argc,argv,story_menu_identity());(void)writable;
+    boot_step("B07","Initial story state");
+    if(!story_flow_init(&flow,&script,&flow_ops,NULL)||!finish_loading())fatal("B07","Initial story state failed",NULL,0);
+    boot_step("B08","Title and menu data");
+    if(!story_menu_open("nitro:/story/menu.bin"))fatal("B08","Menu data failed",story_menu_error(),0);
+    boot_step("S00","FAT save storage");
+    story_save_fat_open(argc,argv,story_menu_identity());
+    boot_step("B09","Prepare title screen");
     story_shell_init(&shell_ops,NULL);story_shell_title();
-    prepare();if(!flush_audio())fatal("Initial audio cue");swiWaitForVBlank();commit();g_story_status.ready=1;last_vblank=vblanks;
+    prepare();
+    if(flow.failed||!flush_audio())fatal("B09","Title preparation failed",NULL,0);
+    swiWaitForVBlank();
+    commit();g_story_status.ready=1;last_vblank=vblanks;
+}
+int story_demo_main(int argc,char **argv)
+{
+    boot_story(argc,argv);
     while(1){
         audio_demo_service();uint32_t before=io_reads();prepare();exclude_io_time(before);
-        if(!flush_audio())fatal("Audio cue");
+        if(!flush_audio())fatal("R01","Story audio cue failed",NULL,0);
         swiWaitForVBlank();commit();
         uint32_t delta=vblanks-last_vblank;last_vblank=vblanks;
         if(delta>1)g_story_status.missed_vblanks+=delta-1;
@@ -829,7 +923,7 @@ int story_demo_main(int argc,char**argv)
             touchPosition point={0};if(keys&KEY_TOUCH)touchRead(&point);
             story_shell_input((StoryMenuInput){.down=keys,.touch=(keys&KEY_TOUCH)!=0,.x=point.px,.y=point.py});
             exclude_io_time(before);last_vblank=vblanks;
-            if(flow.failed)fatal("Menu action");
+            if(flow.failed)fatal("R02","Menu action failed",story_menu_error(),0);
             continue;
         }
         /* The dismissal key belongs only to diagnostics. */
@@ -840,9 +934,9 @@ int story_demo_main(int argc,char**argv)
         story_shell_observe(flow.chapter,flow.text_id,complete,flow.unlocks[0],flow.unlocks[1],flow.paused?0:delta);
         exclude_io_time(before);before=io_reads();
         if(flow.done){story_shell_title();continue;}
-        if(g_story_status.requested_chapter!=NONE){if(!seek(g_story_status.requested_chapter))fatal("Chapter seek");jumped=true;}
-        else if(story_save_globals()->chapter_skip&&(keys&KEY_RIGHT)){if(!seek((flow.chapter+1)%script.chapter_count))fatal("Chapter seek");jumped=true;}
-        else if(story_save_globals()->chapter_skip&&(keys&KEY_LEFT)){if(!seek((flow.chapter+script.chapter_count-1)%script.chapter_count))fatal("Chapter seek");jumped=true;}
+        if(g_story_status.requested_chapter!=NONE){if(!seek(g_story_status.requested_chapter))fatal("R03","Chapter seek failed",NULL,0);jumped=true;}
+        else if(story_save_globals()->chapter_skip&&(keys&KEY_RIGHT)){if(!seek((flow.chapter+1)%script.chapter_count))fatal("R03","Chapter seek failed",NULL,0);jumped=true;}
+        else if(story_save_globals()->chapter_skip&&(keys&KEY_LEFT)){if(!seek((flow.chapter+script.chapter_count-1)%script.chapter_count))fatal("R03","Chapter seek failed",NULL,0);jumped=true;}
         else if(keys&KEY_START){if(reviewing)close_review();if(debug)set_debug(false);open_user_menu(STORY_MENU_GAME);jumped=true;}
         else if(keys&KEY_SELECT){if(reviewing)close_review();open_user_menu(STORY_MENU_QUICK);jumped=true;}
         if(jumped){
@@ -878,7 +972,7 @@ int story_demo_main(int argc,char**argv)
             perf_peak(&g_story_render_perf.max_flow,audio_perf_now()-flow_started);
         }
         exclude_io_time(before);audio_demo_service();
-        if(flow.failed)fatal("Story playback");
+        if(flow.failed)fatal("R04","Story playback failed",NULL,0);
     }
     return 0;
 }

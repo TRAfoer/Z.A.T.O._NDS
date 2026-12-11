@@ -1,5 +1,10 @@
-param([switch]$Repack, [switch]$NoCopy, [switch]$SkipVideo, [string]$Variant = '', [switch]$StrictBudget, [switch]$UseExistingPacks, [string]$VideoManifest = '')
+param([switch]$Repack, [switch]$NoCopy, [switch]$SkipVideo, [string]$Variant = '', [switch]$StrictBudget, [switch]$UseExistingPacks, [string]$VideoManifest = '', [switch]$Diagnostics)
 $ErrorActionPreference = 'Stop'
+if ($Diagnostics) {
+    if (-not $Variant) { $Variant = 'diagnostics' }
+    $NoCopy = $true
+    $StrictBudget = $true
+}
 if ($Variant -and $Variant -notmatch '^[a-z0-9_]+$') { throw 'Variant must contain only lowercase ASCII letters, digits, underscores.' }
 if ($Repack -and $UseExistingPacks) { throw 'Select either -Repack or -UseExistingPacks.' }
 $romName = if ($Variant) { "zato_story_chain_${Variant}_nitrofs" } else { 'zato_story_chain_nitrofs' }
@@ -67,8 +72,9 @@ try {
         }
     }
     $movieFlag = if ($SkipVideo) { 0 } else { 1 }
+    $diagnosticsFlag = if ($Diagnostics) { 1 } else { 0 }
     # Rebuild objects after macro changes and repack NitroFS after removed files.
-    $command = "make -B -j4 RESOURCE_MODE=nitrofs STORY_DEMO=1 STORY_OP=$movieFlag NAME=$romName"
+    $command = "make -B -j4 RESOURCE_MODE=nitrofs STORY_DEMO=1 STORY_OP=$movieFlag STORY_DIAGNOSTICS=$diagnosticsFlag NAME=$romName"
     & 'C:\msys64\opt\wonderful\wonderful_shell.cmd' -defterm -no-start -here -c $command
     if ($LASTEXITCODE -ne 0) { throw 'Story ROM compilation failed.' }
     $reportArgs = @('tools/story_build_report.py', "$romName.nds")

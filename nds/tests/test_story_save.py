@@ -156,19 +156,26 @@ class StorySaveStorageTests(unittest.TestCase):
 #include "story_save_fat.h"
 bool fatInitDefault(void){return false;}
 int main(void){
+#ifdef ZATO_STORY_DIAGNOSTICS
+const char *fallback="fat:/ZATO_Diagnostics.sav";
+#else
+const char *fallback="fat:/ZATO_Story_Chain.sav";
+#endif
 char out[512];char*a[]={"fat:/games/Story.NDS"};
 assert(story_save_fat_path(out,sizeof(out),1,a)&&!strcmp(out,"fat:/games/Story.sav"));
 char*b[]={"sd:/a/b.nds"};assert(story_save_fat_path(out,sizeof(out),1,b)&&!strcmp(out,"sd:/a/b.sav"));
-char*c[]={"nitro:/game.nds"};assert(story_save_fat_path(out,sizeof(out),1,c)&&!strcmp(out,"fat:/ZATO_Story_Chain.sav"));
-char*e[]={"fat:/../game.nds"};assert(story_save_fat_path(out,sizeof(out),1,e)&&!strcmp(out,"fat:/ZATO_Story_Chain.sav"));
-assert(story_save_fat_path(out,sizeof(out),0,0)&&!strcmp(out,"fat:/ZATO_Story_Chain.sav"));
+char*c[]={"nitro:/game.nds"};assert(story_save_fat_path(out,sizeof(out),1,c)&&!strcmp(out,fallback));
+char*e[]={"fat:/../game.nds"};assert(story_save_fat_path(out,sizeof(out),1,e)&&!strcmp(out,fallback));
+assert(story_save_fat_path(out,sizeof(out),0,0)&&!strcmp(out,fallback));
 assert(!story_save_fat_path(out,3,1,a));
-unsigned char id[32]={1};assert(!story_save_fat_open(1,a,id));assert(!story_save_available()&&*story_save_error());
+unsigned char id[32]={1};assert(!story_save_fat_open(1,a,id));assert(!story_save_available());
+assert(strstr(story_save_error(),"FAT mount failed"));
 return 0;}''',encoding='utf8')
             exe=d/'probe.exe'
-            build=subprocess.run([shutil.which('gcc') or 'gcc','-std=gnu11','-Wall','-Wextra','-Werror','-I',str(d),'-I',str(ROOT/'source'),str(d/'probe.c'),str(ROOT/'source/story_save.c'),str(ROOT/'source/story_save_fat.c'),'-o',str(exe)],capture_output=True,text=True)
-            self.assertEqual(build.returncode,0,build.stdout+build.stderr)
-            result=subprocess.run([str(exe)],capture_output=True,text=True)
-            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            for flags in ([], ['-DZATO_STORY_DIAGNOSTICS=1']):
+                build=subprocess.run([shutil.which('gcc') or 'gcc','-std=gnu11','-Wall','-Wextra','-Werror',*flags,'-I',str(d),'-I',str(ROOT/'source'),str(d/'probe.c'),str(ROOT/'source/story_save.c'),str(ROOT/'source/story_save_fat.c'),'-o',str(exe)],capture_output=True,text=True)
+                self.assertEqual(build.returncode,0,build.stdout+build.stderr)
+                result=subprocess.run([str(exe)],capture_output=True,text=True)
+                self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
 if __name__=='__main__':unittest.main()

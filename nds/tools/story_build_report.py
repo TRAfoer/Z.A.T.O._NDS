@@ -4,7 +4,7 @@ import argparse
 import json
 import sys
 
-MAX_ROM_BYTES=64_000_000
+MAX_ROM_BYTES=64*1024*1024
 
 
 def report_package(path,*,strict_budget=False):

@@ -29,6 +29,7 @@ typedef struct {
  * An empty slot has info()==true and meta.valid==false. Corruption returns false.
  * Every mutating operation checks write/sync/close and reports no false success. */
 bool story_save_open(const char *path,const uint8_t story_id[32]);
+void story_save_disable(const char *reason);
 void story_save_close(void);
 bool story_save_available(void);
 const char *story_save_error(void);

@@ -18,6 +18,8 @@ static uint16_t REG_BLDY;
 enum {BLEND_FADE_BLACK=128,BLEND_SRC_BG2=256};
 static inline void bgSetScroll(int a,int x,int y){(void)a;(void)x;(void)y;}
 static inline void bgUpdate(void){}
+static uint16_t BG_PALETTE_SUB[256];
+static inline void consoleClear(void){}
 '''
 NDS_STUB=NDS_STUB.replace(
     'static inline void DC_FlushRange(const void*p,size_t n){(void)p;(void)n;}',
@@ -158,6 +160,7 @@ void story_shell_quicksave(void){}
 void story_shell_quickload(void){}
 void story_shell_language(bool b){host_globals.language=b;}
 bool story_menu_open(const char*p){(void)p;return true;}
+const char*story_menu_error(void){return "";}
 bool story_menu_draw_bar(const StoryMenuState*s,bool expanded,uint16_t*l){(void)s;(void)expanded;for(unsigned x=4;x<=251;x++)l[178*256+x]=l[191*256+x]=0xffff;return true;}
 const uint8_t*story_menu_identity(void){static uint8_t id[32];return id;}
 StorySaveGlobals*story_save_globals(void){return &host_globals;}

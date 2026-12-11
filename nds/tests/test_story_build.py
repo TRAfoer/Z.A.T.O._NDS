@@ -19,24 +19,24 @@ class StoryBuildReportTests(unittest.TestCase):
     def test_development_report_measures_finished_file_without_blocking_size(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'development.nds'
-            with path.open('wb') as file:file.truncate(64_000_001)
+            with path.open('wb') as file:file.truncate(67_108_865)
             report=self.reporter.report_package(path)
-            self.assertEqual(report['rom_bytes'],64_000_001)
+            self.assertEqual(report['rom_bytes'],67_108_865)
             self.assertEqual(report['remaining_bytes'],-1)
             self.assertFalse(report['strict_budget'])
             self.assertFalse(report['within_strict_budget'])
             result=subprocess.run([sys.executable,str(ROOT/'tools/story_build_report.py'),str(path)],capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)
-            self.assertEqual(json.loads(result.stdout)['rom_bytes'],64_000_001)
+            self.assertEqual(json.loads(result.stdout)['rom_bytes'],67_108_865)
 
     def test_explicit_strict_budget_rejects_exact_boundary_and_accepts_below(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'test.nds'
-            with path.open('wb') as file:file.truncate(64_000_000)
+            with path.open('wb') as file:file.truncate(67_108_864)
             with self.assertRaises(ValueError):self.reporter.report_package(path,strict_budget=True)
             result=subprocess.run([sys.executable,str(ROOT/'tools/story_build_report.py'),str(path),'--strict-budget'],capture_output=True,text=True)
             self.assertNotEqual(result.returncode,0)
-            with path.open('r+b') as file:file.truncate(63_999_999)
+            with path.open('r+b') as file:file.truncate(67_108_863)
             self.assertTrue(self.reporter.report_package(path,strict_budget=True)['within_strict_budget'])
 
     def test_script_forces_rebuild_and_keeps_explicit_development_options(self):

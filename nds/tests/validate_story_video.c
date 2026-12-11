@@ -42,9 +42,20 @@ static void check_screens(unsigned frame){
 int main(int argc,char **argv)
 {
     assert(argc==2||argc==3);root=argv[1];
-    if(argc==3){assert(!story_video_open("movie.zpv","sound.wav",66000,2048));assert(!story_video_active()&&!test_sub_init_count);return 0;}
+    if(argc==3){
+        assert(!story_video_open("movie.zpv","sound.wav",66000,2048));
+        assert(!story_video_active()&&!test_sub_init_count);
+        if(!strcmp(argv[2],"--bad-index")){
+            assert(g_story_video_error.code==STORY_VIDEO_INDEX&&g_story_video_error.frame==4);
+            assert(g_story_video_error.offset==88+4*36&&g_story_video_status.total_frames==6);
+        }
+        return 0;
+    }
     assert(!story_video_open("bad.zpv","sound.wav",66000,2048));
     assert(!story_video_active());
+    assert(g_story_video_error.code==STORY_VIDEO_HEADER);
+    assert(!story_video_open("missing.zpv","sound.wav",66000,2048));
+    assert(g_story_video_error.code==STORY_VIDEO_OPEN&&g_story_video_error.system_error);
     for(unsigned layer=4;layer<8;layer++)test_bgs[layer].shown=1;
     test_sub_bg_palette[0]=0x7fff;assert(story_video_open("movie.zpv","sound.wav",66000,2048));
     assert(story_video_active()&&!audio_active);
@@ -73,8 +84,14 @@ int main(int argc,char **argv)
     story_video_close();assert(!story_video_active()&&!audio_active&&!test_bgs[3].shown&&!test_bgs[7].shown);
     count=test_dma_count[0];story_video_service();commit();assert(test_dma_count[0]==count&&test_dma_count[1]==0);
     assert(story_video_open("movie.zpv","sound.wav",66000,2048));commit();check_screens(0);story_video_service();assert(audio_starts==4);
-    g_audio_status.music_underruns++;story_video_service();assert(!story_video_finished()&&!g_story_video_status.errors);
-    audio_failed=true;story_video_service();assert(story_video_finished()&&g_story_video_status.errors==1&&!audio_active);
+    g_audio_status.music_underruns++;
+    story_video_service();
+    assert(!story_video_finished()&&!g_story_video_status.errors);
+    audio_failed=true;
+    story_video_service();
+    assert(story_video_finished()&&g_story_video_error.code==STORY_VIDEO_AUDIO_UNDERRUN);
+    assert(g_story_video_error.frame==2&&g_story_video_status.frame==0);
     story_video_close();assert(!test_bgs[3].shown&&!test_bgs[7].shown&&!audio_active);
+    assert(g_story_video_error.code==STORY_VIDEO_AUDIO_UNDERRUN);
     puts("PASS story video: one decode/audio clock, Main bitmap/palette same-VBlank DMA, Main borders/Sub black, palettes, paused seek, skip/close, EOF");
 }

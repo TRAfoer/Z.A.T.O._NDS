@@ -119,7 +119,7 @@ static StoryMenuAction slot_action(StoryMenuState*s,bool deleting){
     if(s->selection>=6)return action(STORY_MENU_NONE,0);
     StoryMenuSlot*slot=&s->slots[s->selection];
     if(deleting){if(slot->status==STORY_MENU_SLOT_EMPTY)return action(STORY_MENU_NONE,0);story_menu_confirm(s,STORY_MENU_PROMPT_DELETE,STORY_MENU_DELETE_SLOT,(int)slot->slot_id);return action(STORY_MENU_NONE,0);}
-    if(slot->status==STORY_MENU_SLOT_INVALID){story_menu_message(s,STORY_MENU_PROMPT_ERROR,"Corrupt save. Delete explicitly before replacing.");return action(STORY_MENU_NONE,0);}
+    if(slot->status==STORY_MENU_SLOT_INVALID){story_menu_message(s,STORY_MENU_PROMPT_ERROR,"S04 Slot unreadable.\nI/O or checksum error.");return action(STORY_MENU_NONE,0);}
     if(s->mode==STORY_MENU_SAVE){if(!s->in_game||s->page==0){story_menu_message(s,STORY_MENU_PROMPT_ERROR,"This page is read-only.");return action(STORY_MENU_NONE,0);}if(slot->status==STORY_MENU_SLOT_VALID){story_menu_confirm(s,STORY_MENU_PROMPT_OVERWRITE,STORY_MENU_SAVE_SLOT,(int)slot->slot_id);return action(STORY_MENU_NONE,0);}return action(STORY_MENU_SAVE_SLOT,(int)slot->slot_id);}
     if(slot->status!=STORY_MENU_SLOT_VALID)return action(STORY_MENU_NONE,0);
     if(s->in_game){story_menu_confirm(s,STORY_MENU_PROMPT_LOAD,STORY_MENU_LOAD_SLOT,(int)slot->slot_id);return action(STORY_MENU_NONE,0);}return action(STORY_MENU_LOAD_SLOT,(int)slot->slot_id);

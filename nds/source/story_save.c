@@ -50,12 +50,7 @@ static bool sync_checked(FILE*f)
 #ifdef _WIN32
     if(_commit(fileno(f)))return fail("Save sync failed");
 #else
-    errno=0;
-#ifdef ENOTSUP
-    if(fsync(fileno(f))&&errno!=ENOSYS&&errno!=ENOTSUP)return fail("Save sync failed");
-#else
-    if(fsync(fileno(f))&&errno!=ENOSYS)return fail("Save sync failed");
-#endif
+    if(fsync(fileno(f)))return fail("Save sync failed");
 #endif
     return true;
 }
@@ -145,12 +140,22 @@ static bool entirely_zero(void)
     }
     return true;
 }
-bool story_save_open(const char*path,const uint8_t identity[32])
+static void reset_store(void)
 {
     memset(&store,0,sizeof(store));
     /* Preferences remain usable in RAM when no writable SD is mounted. This
      * does not grant persistence: every mutation still checks available. */
     store.globals.music_q12=store.globals.sfx_q12=4096;
+}
+void story_save_disable(const char *reason)
+{
+    reset_store();
+    fail(reason);
+}
+__attribute__((optimize("Os")))
+bool story_save_open(const char*path,const uint8_t identity[32])
+{
+    reset_store();
     if(!path||!*path||strlen(path)>=sizeof(store.path)||!identity)return fail("Invalid save path/identity");
     strcpy(store.path,path);memcpy(store.identity,identity,32);
     FILE*f=fopen(path,"rb");bool create=false;
@@ -209,7 +214,8 @@ bool story_save_info(unsigned slot,StorySaveMeta*m)
 }
 bool story_save_read(unsigned slot,StorySaveMeta*m,uint8_t checkpoint[768],uint8_t thumb[3072])
 {
-    if(!checkpoint||!thumb||!story_save_info(slot,m))return fail("Save read failed");
+    if(!checkpoint||!thumb)return fail("Missing save buffers");
+    if(!story_save_info(slot,m))return false;
     if(!m->valid)return fail("Save slot empty");
     memcpy(checkpoint,record+256,768);memcpy(thumb,record+1024,3072);return true;
 }

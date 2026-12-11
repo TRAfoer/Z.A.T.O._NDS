@@ -2,6 +2,7 @@
 #include "story_save.h"
 #include <fat.h>
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 bool story_save_fat_path(char*out,size_t size,int argc,char*const argv[])
@@ -16,16 +17,25 @@ bool story_save_fat_path(char*out,size_t size,int argc,char*const argv[])
             memcpy(out,path,length-3);memcpy(out+length-3,"sav",4);return true;
         }
     }
+#ifdef ZATO_STORY_DIAGNOSTICS
+    const char*fallback="fat:/ZATO_Diagnostics.sav";
+#else
     const char*fallback="fat:/ZATO_Story_Chain.sav";
+#endif
     if(strlen(fallback)+1>size)return false;
     strcpy(out,fallback);return true;
 }
 bool story_save_fat_open(int argc,char*const argv[],const uint8_t identity[32])
 {
     char path[512];
-    if(!story_save_fat_path(path,sizeof(path),argc,argv)||!fatInitDefault()){
-        /* Preserve store's diagnostic contract for UI, without creating files. */
-        story_save_open(NULL,identity);return false;
+    if(!story_save_fat_path(path,sizeof(path),argc,argv)){
+        story_save_disable("S01 Invalid save path");return false;
+    }
+    errno=0;
+    if(!fatInitDefault()){
+        char reason[64];
+        snprintf(reason,sizeof(reason),"S02 FAT mount failed (errno %d)",errno);
+        story_save_disable(reason);return false;
     }
     return story_save_open(path,identity);
 }

@@ -42,8 +42,11 @@ endif
 NAME := zato_story_chain_nitrofs
 NITROFSDIR := storyfs
 DEFINES += -DZATO_STORY_DEMO=1
+ifeq ($(STORY_DIAGNOSTICS),1)
+DEFINES += -DZATO_STORY_DIAGNOSTICS=1
+endif
 GAME_TITLE := ZATO Story Chain
-GAME_SUBTITLE := Mainline / Native NDS
+GAME_SUBTITLE := $(if $(filter 1,$(STORY_DIAGNOSTICS)),Diagnostics,Mainline / Native NDS)
 LIBS += -lm
 ifneq ($(STORY_OP),0)
 DEFINES += -DZATO_STORY_VIDEO=1

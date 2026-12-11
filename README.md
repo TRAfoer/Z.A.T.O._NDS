@@ -109,7 +109,11 @@ python nds/tools/prepare_story_icon.py --source "路径/game/gui/icon.ico"
 
 `nds/config/audio_edits.json`是已确认的剪辑快照。编辑器草稿不会自动应用，只有明确确认后才更新快照并转换。音乐保持立体声。
 
-部分历史预算工具的 `--strict-budget`仍检查旧的64,000,000字节门槛；当前项目的64MiB目标需按成品实际字节数核对。
+主线构建的 `-StrictBudget` 检查成品严格小于 64 MiB（67,108,864 字节）。历史素材和单场景工具仍使用各自的预算。
+
+使用 `build_story.ps1 -UseExistingPacks -Diagnostics` 生成单独的诊断 ROM，构建时自动检查容量。诊断版会在启动时显示 `STARTUP` 阶段，报错时显示固定错误码和现场数据。正常播放 OP 时下屏为黑。测试者遇到卡住或报错时，请拍摄双屏并记录模拟器或烧录卡加载器的版本。
+
+如果 OP 报错，拍照后可按 A 或 START 进入标题。`S02 FAT mount failed` 表示游戏未能挂载存档用的 FAT。Android 模拟器需要为 homebrew 提供可写的 DLDI/FAT 存储，游戏内成功落盘的同名 `.sav` 为 524,288 字节。
 
 ## 测试
 
