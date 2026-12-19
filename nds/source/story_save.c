@@ -1,4 +1,8 @@
 #include "story_save.h"
+#ifdef __NDS__
+#include "story_chip.h"
+#include "story_save_fat.h"
+#endif
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,6 +23,7 @@ static struct {
     uint8_t identity[32];
     uint32_t seq,global_seq,global_bank;
     StorySaveGlobals globals;
+    bool chip;
 } store;
 static uint8_t block[GLOBAL_BYTES],record[RECORD_BYTES],journal[RECORD_BYTES];
 static uint32_t u32(const uint8_t*p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
@@ -56,6 +61,9 @@ static bool sync_checked(FILE*f)
 }
 static bool read_at(uint32_t offset,void*data,size_t size)
 {
+#ifdef __NDS__
+    if(store.chip)return story_chip_read(offset,data,size)||fail("SPI read failed");
+#endif
     FILE*f=fopen(store.path,"rb");if(!f)return fail("Save read open failed");
     bool good=true;
     if(fseek(f,(long)offset,SEEK_SET)||fread(data,1,size,f)!=size)good=fail("Save read failed");
@@ -63,6 +71,9 @@ static bool read_at(uint32_t offset,void*data,size_t size)
 }
 static bool write_at(uint32_t offset,const void*data,size_t size)
 {
+#ifdef __NDS__
+    if(store.chip)return story_chip_write(offset,data,size)||fail("SPI write failed");
+#endif
     FILE*f=fopen(store.path,"r+b");if(!f)return fail("Save write open failed");
     bool good=true;
     if(fseek(f,(long)offset,SEEK_SET)||fwrite(data,1,size,f)!=size)good=fail("Save write failed");
@@ -120,6 +131,12 @@ static bool drain(void)
     }
     return true;
 }
+static bool initialize_globals(void)
+{
+    memset(&store.globals,0,sizeof(store.globals));store.globals.music_q12=store.globals.sfx_q12=4096;
+    globals_encode(block,1);
+    return write_at(0,block,GLOBAL_BYTES)&&write_at(GLOBAL_BYTES,block,GLOBAL_BYTES);
+}
 static bool initialize(void)
 {
     FILE*f=fopen(store.path,"wb");if(!f)return fail("Save create failed");
@@ -128,9 +145,7 @@ static bool initialize(void)
         if(fwrite(zeros,1,sizeof(zeros),f)!=sizeof(zeros))good=fail("Save allocation failed");
     if(good)good=sync_checked(f);
     if(!close_checked(f,good))return false;
-    memset(&store.globals,0,sizeof(store.globals));store.globals.music_q12=store.globals.sfx_q12=4096;
-    globals_encode(block,1);
-    return write_at(0,block,GLOBAL_BYTES)&&write_at(GLOBAL_BYTES,block,GLOBAL_BYTES);
+    return initialize_globals();
 }
 static bool entirely_zero(void)
 {
@@ -152,6 +167,44 @@ void story_save_disable(const char *reason)
     reset_store();
     fail(reason);
 }
+static bool open_records(const char *fat_path);
+#ifdef __NDS__
+bool story_save_open_chip(const uint8_t identity[32],const char *fat_path)
+{
+    reset_store();
+    if(!identity||!story_chip_probe())return false;
+    store.chip=true;
+    strcpy(store.path,"spi:/FLASH512");
+    memcpy(store.identity,identity,32);
+    return open_records(fat_path);
+}
+static bool initialize_chip(const char *fat_path)
+{
+    // An existing FAT file takes precedence over a completely blank chip.
+    if(fat_path && story_save_fat_existing(fat_path))return fail("Existing or unreadable FAT save");
+    uint8_t fill=0;
+    for(unsigned off=0;off<STORY_SAVE_BYTES;off+=sizeof block){
+        if(!read_at(off,block,sizeof block))return false;
+        if(!off)fill=block[0];
+        if((fill!=0 && fill!=255) || memcmp(block,block+1,sizeof block-1) || block[0]!=fill)
+            return fail("SPI not empty");
+    }
+    // Check high address decoding on an empty image only. The last page is
+    // outside all 116 slots. Restore the original erased page before use.
+    uint8_t page[256],test[256];
+    memset(page,fill,sizeof page);
+    memcpy(page,"ZATO-512",8);
+    if(!write_at(STORY_SAVE_BYTES-256,page,sizeof page))return false;
+    bool alias=false;
+    for(unsigned span=512;span<STORY_SAVE_BYTES;span*=2){
+        if(!read_at(span-256,test,sizeof test))return false;
+        if(test[0]!=fill)alias=true;
+    }
+    memset(page,fill,sizeof page);
+    if(!write_at(STORY_SAVE_BYTES-256,page,sizeof page)||alias)return fail("SPI capacity mismatch");
+    return initialize_globals();
+}
+#endif
 __attribute__((optimize("Os")))
 bool story_save_open(const char*path,const uint8_t identity[32])
 {
@@ -167,6 +220,10 @@ bool story_save_open(const char*path,const uint8_t identity[32])
         else if(size!=STORY_SAVE_BYTES)return fail("Unsupported save length");
     }
     if(create&&!initialize())return false;
+    return open_records(NULL);
+}
+static bool open_records(const char *fat_path)
+{
     bool found=false;uint32_t best=0;
     for(unsigned bank=0;bank<2;bank++){
         if(!read_at(bank*GLOBAL_BYTES,block,GLOBAL_BYTES))return false;
@@ -178,8 +235,18 @@ bool story_save_open(const char*path,const uint8_t identity[32])
         }
     }
     if(!found){
-        if(!entirely_zero())return fail("Foreign, incompatible or corrupt save globals");
-        if(!initialize()||!read_at(0,block,GLOBAL_BYTES))return false;
+#ifdef __NDS__
+        if(store.chip){
+            if(!initialize_chip(fat_path))return false;
+        }else
+#else
+        (void)fat_path;
+#endif
+        {
+            if(!entirely_zero())return fail("Foreign, incompatible or corrupt save globals");
+            if(!initialize())return false;
+        }
+        if(!read_at(0,block,GLOBAL_BYTES)||!global_valid(block))return fail("Save initialization failed");
         globals_decode(block);store.global_bank=0;
     }
     if(!drain())return false;
@@ -209,6 +276,7 @@ bool story_save_info(unsigned slot,StorySaveMeta*m)
     store.error[0]=0;if(!store.available||slot>=STORY_SAVE_SLOT_COUNT||!m)return fail("Invalid save slot");
     memset(m,0,sizeof(*m));if(!read_at(SLOT_BASE+slot*RECORD_BYTES,record,RECORD_BYTES))return false;
     if(zero(record,RECORD_BYTES))return true;
+    if(store.chip && record[0]==255 && !memcmp(record,record+1,RECORD_BYTES-1))return true;
     if(!record_valid(record,slot))return fail("Save slot CRC/identity invalid");
     meta_decode(record,m);return true;
 }

@@ -12,7 +12,7 @@ ROOT=Path(__file__).resolve().parents[2]
 spec=importlib.util.spec_from_file_location('scene_runtime_stub_source',ROOT/'nds/tests/test_scene_runtime.py')
 stub_module=importlib.util.module_from_spec(spec);spec.loader.exec_module(stub_module)
 NDS_STUB=stub_module.NDS_STUB+r'''
-enum {KEY_UP=64,KEY_DOWN=128};
+enum {KEY_UP=64,KEY_DOWN=128,KEY_Y=2048};
 static inline uint32_t keysHeld(void){return 0;}
 static uint16_t REG_BLDY;
 enum {BLEND_FADE_BLACK=128,BLEND_SRC_BG2=256};
@@ -165,6 +165,11 @@ bool story_menu_draw_bar(const StoryMenuState*s,bool expanded,uint16_t*l){(void)
 const uint8_t*story_menu_identity(void){static uint8_t id[32];return id;}
 StorySaveGlobals*story_save_globals(void){return &host_globals;}
 bool story_save_available(void){return false;}
+const char *story_save_path(void){return "";}
+const char *story_save_error(void){return "";}
+const char *story_chip_note(void){return "";}
+bool story_needs_search(int argc,char **argv){(void)argc;(void)argv;return false;}
+const char *story_find_rom(char out[512]){(void)out;return "No card";}
 bool story_save_fat_open(int argc,char*const argv[],const uint8_t id[32]){(void)argc;(void)argv;(void)id;return false;}
 bool story_checkpoint_capture(const StoryFlow*f,const StoryBackendSnapshot*b,uint8_t p[768]){(void)f;(void)b;(void)p;return false;}
 bool story_checkpoint_capture_view(const StoryFlow*f,const StoryBackendSnapshot*b,uint32_t row,bool manual,uint32_t covered,uint8_t p[768]){(void)f;(void)b;(void)row;(void)manual;(void)covered;(void)p;return false;}

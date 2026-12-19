@@ -6,6 +6,16 @@
 
 仓库额外保留致谢署名图的数组头文件 `nds/source/credits_badge.h`；其本地生成脚本不纳入跟踪。
 
+## v1.0.4 更新
+
+同一个 `Z.A.T.O.nds` 包含 DS 和 DSi 启动代码。支持 DLDI 的旧烧录卡在未传入启动路径时会搜索本版本的 ROM，可放在子目录并改名。请在卡上只留一份同版 ROM。搜索失败或匹配到多份时会显示 `B01` 并停止，避免写错存档。仍需内核支持启动双模式自制程序。
+
+新增虚拟 SPI 存档。检测到兼容的同步虚拟 FLASH 时优先使用它，DSi 模式、Slot-1 驱动占用或芯片不兼容时沿用 DLDI/FAT。检测到空芯片时会优先保护已有的非空 FAT 存档。请先备份旧档，保留原文件名和目录。两处进度不会自动合并或同步，写入失败时会报错，本次运行不切换后端。
+
+开场时按住 Y 再按 START，保持 Y 到下屏显示存档诊断。`spi:/FLASH512` 表示由模拟器管理，`fat:/` 或 `sd:/` 表示文件存档。松开 Y 进入标题。
+
+ROM 为 **67,142,656 字节**，84 个 NitroFS 文件与 v1.0.3 逐字节一致。DeSmuME 中已验证开场、暂停、跳过和两种存档的重启读取。实体 DS、DS Lite、DSi、旧 R4、DSpico、DraStic 和 Android melonDS 仍待回测。
+
 ## v1.0.3 更新
 
 开场视频播放中遇到坏帧时，下屏会显示错误码和帧号。上屏保留上一张正常画面，跳过损坏段后自动恢复，音频继续播放。连续发生错误时，下屏会逐行记录。正常播放时下屏保持全黑。
@@ -26,9 +36,9 @@ v1.0.1 ROM **67,105,904 字节**，严格小于 64 MiB，余 **2,960 字节**。
 
 ## 正式发布
 
-[v1.0.3 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.3) · [单文件 NDS](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/download/v1.0.3/Z.A.T.O.nds) · [完整发布包](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/download/v1.0.3/ZATO_NDS_v1.0.3.zip)
+[v1.0.4 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.4) · [单文件 NDS](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/download/v1.0.4/Z.A.T.O.nds) · [完整发布包](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/download/v1.0.4/ZATO_NDS_v1.0.4.zip) · [SHA256SUMS](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/download/v1.0.4/SHA256SUMS.txt)
 
-[v1.0.2 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.2) · [v1.0.1 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.1) 仍可下载。
+[v1.0.3 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.3) · [v1.0.2 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.2) · [v1.0.1 Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.1) 仍可下载。
 
 v1.0.0的普通剧情上屏稳定性修复继续保留；该版已由用户完成模拟器验证，382项自动回归通过。[旧版Release](https://github.com/TRAfoer/Z.A.T.O._NDS/releases/tag/v1.0.0)仍可下载。
 
@@ -53,9 +63,9 @@ asya好可爱！！asya好可爱！！asya好可爱！！asya好可爱！！asya
 - 上屏显示背景、角色、CG与演出；普通对白及操作菜单主要在下屏，沿用原作黑底细白框UI。
 - 普通上屏使用VRAM A/B/D三页：整帧只上传隐藏页，VBlank短窗口统一切页及更新位置，渐变保留旧页；不新增整屏主内存缓存。
 - 中文、英文交替排版并同步浮现；点阵字体按原生字号或整数倍显示；支持滚动文本、双屏读诗与历史回看。
-- 标题、设置、日志、图鉴、致谢及手动/自动/快速存档；存档为ROM旁同名512KiB `.sav`，使用DLDI/FAT写入。
+- 标题、设置、日志、图鉴、致谢及手动/自动/快速存档。支持 512 KiB 虚拟 FLASH 或通过 DLDI/FAT 写入 ROM 旁同名的 512 KiB `.sav`。
 - NitroFS按需读取图片、立体声音乐与音效；包含上屏开场视频及独立UI提示音。
-- 当前容量目标为完整ROM严格小于64MiB（67,108,864字节）。
+- 当前容量目标为完整 ROM 严格小于 128 MiB（134,217,728 字节）。
 
 主线构建入口为 `nds/build_story.ps1`。`nds/build.ps1`、`build_scene.ps1`及部分验证工具属于此前的素材/单场景试验。
 
@@ -121,11 +131,11 @@ python nds/tools/prepare_story_icon.py --source "路径/game/gui/icon.ico"
 
 `nds/config/audio_edits.json`是已确认的剪辑快照。编辑器草稿不会自动应用，只有明确确认后才更新快照并转换。音乐保持立体声。
 
-主线构建的 `-StrictBudget` 检查成品严格小于 64 MiB（67,108,864 字节）。历史素材和单场景工具仍使用各自的预算。
+主线构建的 `-StrictBudget` 检查成品严格小于 128 MiB（134,217,728 字节）。历史素材和单场景工具仍使用各自的预算。
 
 使用 `build_story.ps1 -UseExistingPacks -Diagnostics` 生成单独的诊断 ROM，构建时自动检查容量。诊断版会在启动时显示 `STARTUP` 阶段，报错时显示固定错误码和现场数据。正常播放 OP 时下屏为黑。测试者遇到卡住或报错时，请拍摄双屏并记录模拟器或烧录卡加载器的版本。
 
-如果 OP 报错，拍照后可按 A 或 START 进入标题。`S02 FAT mount failed` 表示游戏未能挂载存档用的 FAT。Android 模拟器需要为 homebrew 提供可写的 DLDI/FAT 存储，游戏内成功落盘的同名 `.sav` 为 524,288 字节。
+如果 OP 报错，拍照后可按 A 或 START 进入标题。`S02 FAT mount failed` 表示游戏未能挂载存档用的 FAT。模拟器未提供兼容的虚拟芯片时，需要为 homebrew 提供可写的 DLDI/FAT 存储。请勿将含模拟器附加信息的 `.dsv` 直接改名为 `.sav`。
 
 ## 测试
 

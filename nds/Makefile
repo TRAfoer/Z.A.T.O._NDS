@@ -40,6 +40,7 @@ ifeq ($(SCENE_DEMO),1)
 $(error Select either STORY_DEMO or SCENE_DEMO)
 endif
 NAME := zato_story_chain_nitrofs
+INCLUDEDIRS += build/$(NAME)
 NITROFSDIR := storyfs
 DEFINES += -DZATO_STORY_DEMO=1
 ifeq ($(STORY_DIAGNOSTICS),1)
@@ -56,8 +57,15 @@ LIBDIRS := $(BLOCKSDS)/libs/maxmod
 CFLAGS := -std=gnu11 -Wextra
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile
 
-# A pure DS/PassMe header is accepted by older homebrew loaders.
+ifeq ($(STORY_DEMO),1)
+# Keep the default hybrid header and both TWL binaries. Only the story engine
+# needs a fingerprint for flashcard menus which omit argv[0].
+$(BUILDDIR)/source/story_rom.c.o: $(BUILDDIR)/story_stamp.h
+$(BUILDDIR)/story_stamp.h: Makefile tools/story_stamp.py $(wildcard source/*.[ch]) $(shell find storyfs -type f)
+	python tools/story_stamp.py $@ $(STORY_OP) $(STORY_DIAGNOSTICS)
+else
 NDSTOOL_ARGS += -h 0x200
+endif
 
 $(ROM): $(GAME_ICON)
 

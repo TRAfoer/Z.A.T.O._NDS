@@ -155,6 +155,17 @@ class StorySaveStorageTests(unittest.TestCase):
 #include "story_save.h"
 #include "story_save_fat.h"
 bool fatInitDefault(void){return false;}
+#include "story_chip.h"
+static unsigned char flash[STORY_SAVE_BYTES];
+static bool present;
+bool story_chip_probe(void){return present;}
+const char *story_chip_reason(void){return "No SPI";}
+bool story_chip_read(uint32_t pos,void *p,size_t n){
+    assert(pos+n<=sizeof flash);memcpy(p,flash+pos,n);return true;
+}
+bool story_chip_write(uint32_t pos,const void *p,size_t n){
+    assert(pos+n<=sizeof flash);memcpy(flash+pos,p,n);return true;
+}
 int main(void){
 #ifdef ZATO_STORY_DIAGNOSTICS
 const char *fallback="fat:/ZATO_Diagnostics.sav";
@@ -166,13 +177,27 @@ assert(story_save_fat_path(out,sizeof(out),1,a)&&!strcmp(out,"fat:/games/Story.s
 char*b[]={"sd:/a/b.nds"};assert(story_save_fat_path(out,sizeof(out),1,b)&&!strcmp(out,"sd:/a/b.sav"));
 char*c[]={"nitro:/game.nds"};assert(story_save_fat_path(out,sizeof(out),1,c)&&!strcmp(out,fallback));
 char*e[]={"fat:/../game.nds"};assert(story_save_fat_path(out,sizeof(out),1,e)&&!strcmp(out,fallback));
+char*renamed[]={"fat:/Games/Winter.. Notes.NDS"};
+assert(story_save_fat_path(out,sizeof(out),1,renamed)&&!strcmp(out,"fat:/Games/Winter.. Notes.sav"));
 assert(story_save_fat_path(out,sizeof(out),0,0)&&!strcmp(out,fallback));
 assert(!story_save_fat_path(out,3,1,a));
 unsigned char id[32]={1};assert(!story_save_fat_open(1,a,id));assert(!story_save_available());
 assert(strstr(story_save_error(),"FAT mount failed"));
+present=true;
+memset(flash,255,sizeof flash);
+flash[400000]=9;
+assert(!story_save_fat_open(1,a,id)&&flash[400000]==9&&flash[0]==255);
+flash[400000]=255;
+assert(story_save_fat_open(1,a,id)&&!strcmp(story_save_path(),"spi:/FLASH512"));
+StorySaveMeta m={.chapter=9};unsigned char payload[768]={44},thumb[3072]={55};
+assert(story_save_write(115,&m,payload,thumb));
+story_save_close();memset(&m,0,sizeof m);payload[0]=thumb[0]=0;
+assert(story_save_fat_open(1,a,id)&&story_save_read(115,&m,payload,thumb));
+assert(m.chapter==9&&payload[0]==44&&thumb[0]==55);
+assert(story_save_delete(115)&&story_save_info(115,&m)&&!m.valid);
 return 0;}''',encoding='utf8')
             exe=d/'probe.exe'
-            for flags in ([], ['-DZATO_STORY_DIAGNOSTICS=1']):
+            for flags in (['-D__NDS__'], ['-D__NDS__','-DZATO_STORY_DIAGNOSTICS=1']):
                 build=subprocess.run([shutil.which('gcc') or 'gcc','-std=gnu11','-Wall','-Wextra','-Werror',*flags,'-I',str(d),'-I',str(ROOT/'source'),str(d/'probe.c'),str(ROOT/'source/story_save.c'),str(ROOT/'source/story_save_fat.c'),'-o',str(exe)],capture_output=True,text=True)
                 self.assertEqual(build.returncode,0,build.stdout+build.stderr)
                 result=subprocess.run([str(exe)],capture_output=True,text=True)

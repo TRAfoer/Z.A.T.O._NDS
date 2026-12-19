@@ -12,6 +12,7 @@
 #include "story_history.h"
 #include "story_shell.h"
 #include "story_save_fat.h"
+#include "story_rom.h"
 #include "scene_gfx.h"
 #include "audio_demo.h"
 #ifdef ZATO_STORY_VIDEO
@@ -893,7 +894,19 @@ static void boot_story(int argc,char **argv)
     g_story_status.magic=0x5254535a;g_story_status.requested_chapter=NONE;
     boot_step("B01","Mount NitroFS");
     errno=0;
-    if(!nitroFSInit(NULL))fatal("B01","NitroFS mount failed","Check ROM and loader.",errno);
+    static char found[512];
+    char *located[]={found,NULL};
+    const char *rom_path=NULL;
+    if(story_needs_search(argc,argv)){
+        diagnostic_console();
+        puts("ZATO - Finding game on card...");
+        const char *error=story_find_rom(found);
+        if(error)fatal("B01","Cannot locate game",error,errno);
+        rom_path=found;
+        argc=1;argv=located;
+        setup_displays();
+    }
+    if(!nitroFSInit(rom_path))fatal("B01","NitroFS mount failed","Check ROM and loader.",errno);
     boot_step("B02","Audio / Maxmod");
     if(!audio_demo_init())fatal("B02","Audio initialization failed","audio/index.bin or Maxmod",0);
     boot_step("B03","Dialogue data");
@@ -913,8 +926,16 @@ static void boot_story(int argc,char **argv)
     if(!story_flow_init(&flow,&script,&flow_ops,NULL)||!finish_loading())fatal("B07","Initial story state failed",NULL,0);
     boot_step("B08","Title and menu data");
     if(!story_menu_open("nitro:/story/menu.bin"))fatal("B08","Menu data failed",story_menu_error(),0);
-    boot_step("S00","FAT save storage");
+    boot_step("S00","SPI / FAT save storage");
     story_save_fat_open(argc,argv,story_menu_identity());
+    if(keysHeld()&KEY_Y){
+        diagnostic_console();
+        printf("ZATO SAVE TEST\n%s\n%s\n%s\n\nRelease Y to continue\n",
+               story_save_available()?story_save_path():"Storage unavailable",
+               story_chip_note(),story_save_error());
+        while(keysHeld()&KEY_Y)swiWaitForVBlank();
+        setup_displays();clear_input();
+    }
     boot_step("B09","Prepare title screen");
     story_shell_init(&shell_ops,NULL);story_shell_title();
     prepare();
